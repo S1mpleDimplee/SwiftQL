@@ -1,0 +1,16 @@
+{
+  "name": "swiftql",
+  "productName": "SwiftQL",
+  "version": "1.0.0",
+  "description": "Upload-ready video quality booster for TikTok and Shorts",
+  "main": "src/main.js",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "package": "bash scripts/package-win.sh"
+  },
+  "devDependencies": {
+    "@electron/packager": "^18.3.6",
+    "electron": "^33.2.0"
+  }
+}

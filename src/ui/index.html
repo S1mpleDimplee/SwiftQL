@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<title>SwiftQL</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body class="look-glass accent-blue">
+<div class="scene" aria-hidden="true"><i class="orb o1"></i><i class="orb o2"></i><i class="orb o3"></i></div>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs id="glass-defs"></defs></svg>
+
+<header class="titlebar">
+  <div class="brand">
+    <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#58b0ff"/><stop offset="1" stop-color="#2459ff"/></linearGradient></defs><rect width="32" height="32" rx="8" fill="url(#lg)"/><path d="M9 9.5 15.5 16 9 22.5M16.5 9.5 23 16l-6.5 6.5" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <span>SwiftQL</span>
+  </div>
+  <div class="tb-actions">
+    <button class="tb-btn" id="btn-settings" title="Settings" aria-label="Settings"></button>
+    <button class="tb-btn win" id="w-min" aria-label="Minimize"><svg viewBox="0 0 10 10"><path d="M0 5h10" stroke="currentColor" fill="none"/></svg></button>
+    <button class="tb-btn win" id="w-max" aria-label="Maximize"><svg viewBox="0 0 10 10"><rect x=".5" y=".5" width="9" height="9" stroke="currentColor" fill="none"/></svg></button>
+    <button class="tb-btn win close" id="w-close" aria-label="Close"><svg viewBox="0 0 10 10"><path d="M0 0l10 10M10 0 0 10" stroke="currentColor" fill="none"/></svg></button>
+  </div>
+</header>
+
+<main>
+  <aside class="panel glass glass-lg" id="controls">
+    <h2>Output</h2>
+
+    <div class="field">
+      <label>Preset</label>
+      <div class="seg" id="preset">
+        <button data-v="balanced">Balanced</button>
+        <button data-v="boost">TikTok Boost</button>
+        <button data-v="max">Max</button>
+      </div>
+      <p class="hint" id="preset-hint"></p>
+    </div>
+
+    <div class="field">
+      <label for="res">Resolution</label>
+      <select id="res">
+        <option value="0">Keep original</option>
+        <option value="1080">1080p (1080×1920)</option>
+        <option value="1440">1440p (1440×2560)</option>
+        <option value="2160">4K (2160×3840)</option>
+      </select>
+    </div>
+
+    <div class="field">
+      <div class="row"><label for="bitrate">Bitrate</label><output id="bitrate-out"></output></div>
+      <input type="range" id="bitrate" min="6" max="120" step="1">
+    </div>
+
+    <div class="field">
+      <label for="encoder">Encoder</label>
+      <select id="encoder"></select>
+      <p class="hint" id="enc-hint"></p>
+    </div>
+
+    <div class="field checks">
+      <label class="check"><input type="checkbox" id="sharpen"><span>Light sharpening</span></label>
+      <label class="check"><input type="checkbox" id="hdr"><span>Fix washed-out HDR (iPhone)</span></label>
+      <label class="check" id="twopass-wrap"><input type="checkbox" id="twopass"><span>Two-pass (CPU only, slower)</span></label>
+    </div>
+  </aside>
+
+  <section class="work">
+    <div class="drop glass glass-lg" id="drop" tabindex="0" role="button" aria-label="Add videos">
+      <svg viewBox="0 0 24 24" class="drop-ic"><path d="M12 16V4m0 0L7.5 8.500M12 4l4.5 4.5M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <div><strong>Drop videos here</strong><span>or click to browse</span></div>
+    </div>
+
+    <ul class="list" id="list"></ul>
+    <div class="empty" id="empty">Your queue is empty.</div>
+
+    <footer class="bar glass glass-lg">
+      <div class="summary" id="summary"></div>
+      <div class="bar-actions">
+        <button class="btn ghost" id="clear">Clear finished</button>
+        <button class="btn primary" id="go">Convert</button>
+      </div>
+    </footer>
+  </section>
+</main>
+
+<dialog id="settings" class="modal glass glass-lg">
+  <div class="modal-head"><h2>Settings</h2><button class="tb-btn" id="s-close" aria-label="Close"><svg viewBox="0 0 10 10" width="12"><path d="M0 0l10 10M10 0 0 10" stroke="currentColor" fill="none"/></svg></button></div>
+  <div class="field">
+    <label>Save converted videos to</label>
+    <div class="row gap"><code id="dest-label"></code><button class="btn" id="dest-pick">Choose…</button><button class="btn ghost" id="dest-reset">Same folder</button></div>
+  </div>
+  <div class="field">
+    <label>Look</label>
+    <div class="seg" id="look"><button data-v="glass">Liquid glass</button><button data-v="solid">Solid</button></div>
+  </div>
+  <div class="field">
+    <label>Accent</label>
+    <div class="swatches" id="accent">
+      <button data-v="blue" style="--c:#3b82ff" aria-label="Blue"></button>
+      <button data-v="sky" style="--c:#27b6ff" aria-label="Sky"></button>
+      <button data-v="indigo" style="--c:#6471ff" aria-label="Indigo"></button>
+    </div>
+  </div>
+  <div class="field" id="material-field">
+    <label>Window transparency <span class="muted">(Windows 11)</span></label>
+    <div class="seg" id="material"><button data-v="none">Off</button><button data-v="mica">Mica</button><button data-v="acrylic">Acrylic</button></div>
+    <p class="hint">Lets your wallpaper show through the window. Acrylic can feel laggy when dragging the window.</p>
+  </div>
+  <div class="field checks">
+    <label class="check"><input type="checkbox" id="notify"><span>Notify me when a video finishes</span></label>
+  </div>
+  <p class="hint" id="about"></p>
+</dialog>
+
+<dialog id="logdlg" class="modal glass glass-lg wide">
+  <div class="modal-head"><h2>Details</h2><button class="tb-btn" id="l-close" aria-label="Close"><svg viewBox="0 0 10 10" width="12"><path d="M0 0l10 10M10 0 0 10" stroke="currentColor" fill="none"/></svg></button></div>
+  <pre id="logtext"></pre>
+</dialog>
+
+<div class="dropveil" id="veil"><div>Drop to add</div></div>
+<script src="app.js"></script>
+</body>
+</html>
