@@ -54,7 +54,7 @@
       <p class="hint" id="preset-hint"></p>
 
       <div class="group">
-        <label class="row" data-tip="The short side of the video in pixels. 1080 means 1080x1920 for a vertical clip. Higher than the source upscales it.">
+        <div class="row" data-tip="The short side of the video in pixels. 1080 means 1080x1920 for a vertical clip. Higher than the source upscales it.">
           <span class="lbl">Resolution</span>
           <select id="c-res">
             <option value="0">Same as source</option>
@@ -63,8 +63,8 @@
             <option value="1440">1440p</option>
             <option value="2160">4K</option>
           </select>
-        </label>
-        <label class="row" data-tip="Frames per second. TikTok shows up to 120 fps on phones that support it. A higher number than the source does not add real frames.">
+        </div>
+        <div class="row" data-tip="Frames per second. TikTok shows up to 120 fps on phones that support it. A higher number than the source does not add real frames.">
           <span class="lbl">Frame rate</span>
           <select id="c-fps">
             <option value="0">Same as source</option>
@@ -72,12 +72,12 @@
             <option value="60">60 fps</option>
             <option value="120">120 fps</option>
           </select>
-        </label>
+        </div>
         <div class="row stack" data-tip="How much data per second the video gets. More means sharper detail after TikTok re-compresses it, and bigger files.">
           <div class="row-top"><span class="lbl">Bitrate</span><output id="c-bitrate-out"></output></div>
           <input type="range" class="glass-range" id="c-bitrate" min="4" max="100" step="1" aria-label="Bitrate in Mbps">
         </div>
-        <label class="row" data-tip="Sound quality. 320 kbps is the best AAC offers; TikTok will lower it anyway, so start high.">
+        <div class="row" data-tip="Sound quality. 320 kbps is the best AAC offers; TikTok will lower it anyway, so start high.">
           <span class="lbl">Audio</span>
           <select id="c-audio">
             <option value="128">128 kbps</option>
@@ -85,7 +85,7 @@
             <option value="256">256 kbps</option>
             <option value="320">320 kbps</option>
           </select>
-        </label>
+        </div>
       </div>
 
       <div class="group">
@@ -159,7 +159,7 @@
       </div>
 
       <div class="group">
-        <label class="row" data-tip="Keep the source size, or scale while blurring. You can still export for TikTok later in Convert.">
+        <div class="row" data-tip="Keep the source size, or scale while blurring. You can still export for TikTok later in Convert.">
           <span class="lbl">Resolution</span>
           <select id="b-res">
             <option value="0">Same as source</option>
@@ -168,7 +168,7 @@
             <option value="1440">1440p</option>
             <option value="2160">4K</option>
           </select>
-        </label>
+        </div>
         <div class="row" data-tip="High is visually lossless and a good file for editing. Max keeps even more detail and makes bigger files.">
           <span class="lbl">Quality</span>
           <div class="seg" id="b-quality"><button data-v="high">High</button><button data-v="max">Max</button></div>
@@ -208,9 +208,9 @@
 
 <dialog id="dlg-settings" class="sheet">
   <h3>App settings</h3>
-  <div class="row" data-tip="The see-through look of the window. Mica tints with your wallpaper, Acrylic is a frosted blur. Off uses a solid dark color.">
+  <div class="row" data-tip="The see-through look of the window. Liquid glass bends light at the panel edges, Acrylic is a frosted blur of your desktop. Off uses a solid dark color.">
     <span class="lbl">Window glass</span>
-    <div class="seg" id="s-material"><button data-v="mica">Mica</button><button data-v="acrylic">Acrylic</button><button data-v="tabbed">Tabbed</button><button data-v="off">Off</button></div>
+    <div class="seg" id="s-material"><button data-v="liquid">Liquid glass</button><button data-v="acrylic">Acrylic</button><button data-v="off">Off</button></div>
   </div>
   <p class="hint" id="s-material-note"></p>
   <div class="row" data-tip="The color of buttons, sliders and progress bars.">

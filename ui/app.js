@@ -17,7 +17,7 @@ const h = (tag, cls, text) => {
 /* ---------------- settings ---------------- */
 
 const DEFAULTS = {
-  material: 'mica',
+  material: 'liquid',
   accent: 'ice',
   destDir: null,
   notify: true,
@@ -52,10 +52,9 @@ const ACCENTS = [
 ];
 
 const MATERIAL_NOTES = {
-  mica: 'Tinted by your wallpaper. Needs Windows 11.',
+  liquid: 'Refractive glass panels over a soft backdrop in your accent color.',
   acrylic: 'Frosted blur of what is behind the window. Can feel slower on older PCs.',
-  tabbed: 'A darker Mica, closer to File Explorer.',
-  off: 'Solid dark background.',
+  off: 'Solid dark background, flat panels.',
 };
 
 let S = structuredClone(DEFAULTS);
@@ -238,18 +237,17 @@ function syncConvert() {
 }
 
 function bindConvert() {
-  const c = S.convert;
   const change = (fn) => (e) => { fn(e.target); syncConvert(); save(); };
-  $('#c-res').addEventListener('change', change((t) => (c.shortSide = +t.value)));
-  $('#c-fps').addEventListener('change', change((t) => (c.fps = +t.value)));
-  $('#c-audio').addEventListener('change', change((t) => (c.audioKbps = +t.value)));
-  $('#c-bitrate').addEventListener('input', change((t) => (c.bitrateKbps = +t.value * 1000)));
-  segBind('c-codec', (v) => { c.codec = v; syncConvert(); save(); });
-  segBind('c-encoder', (v) => { c.encoder = v; syncConvert(); save(); });
-  $('#c-hdr').addEventListener('change', change((t) => (c.hdrFix = t.checked)));
-  $('#c-sharpen').addEventListener('change', change((t) => (c.sharpen = t.checked)));
-  $('#c-twopass').addEventListener('change', change((t) => (c.twoPass = t.checked)));
-  $('#c-suffix').addEventListener('input', (e) => { c.suffix = cleanSuffix(e.target.value); save(); });
+  $('#c-res').addEventListener('change', change((t) => (S.convert.shortSide = +t.value)));
+  $('#c-fps').addEventListener('change', change((t) => (S.convert.fps = +t.value)));
+  $('#c-audio').addEventListener('change', change((t) => (S.convert.audioKbps = +t.value)));
+  $('#c-bitrate').addEventListener('input', change((t) => (S.convert.bitrateKbps = +t.value * 1000)));
+  segBind('c-codec', (v) => { S.convert.codec = v; syncConvert(); save(); });
+  segBind('c-encoder', (v) => { S.convert.encoder = v; syncConvert(); save(); });
+  $('#c-hdr').addEventListener('change', change((t) => (S.convert.hdrFix = t.checked)));
+  $('#c-sharpen').addEventListener('change', change((t) => (S.convert.sharpen = t.checked)));
+  $('#c-twopass').addEventListener('change', change((t) => (S.convert.twoPass = t.checked)));
+  $('#c-suffix').addEventListener('input', (e) => { S.convert.suffix = cleanSuffix(e.target.value); save(); });
   $('#c-suffix').addEventListener('change', () => syncConvert());
 }
 
@@ -327,17 +325,16 @@ function syncBlur() {
 }
 
 function bindBlur() {
-  const b = S.blur;
-  $('#b-amount').addEventListener('input', (e) => { b.blurAmount = +e.target.value; syncBlur(); save(); });
-  segBind('b-fps', (v) => { b.blurFps = +v; syncBlur(); save(); });
-  segBind('b-weighting', (v) => { b.weighting = v; syncBlur(); save(); });
-  segBind('b-interp', (v) => { b.interpolateFps = +v; syncBlur(); save(); });
-  $('#b-res').addEventListener('change', (e) => { b.shortSide = +e.target.value; save(); });
-  segBind('b-quality', (v) => { b.quality = v; syncBlur(); save(); });
-  segBind('b-encoder', (v) => { b.encoder = v; syncBlur(); save(); });
-  segBind('b-codec', (v) => { b.codec = v; syncBlur(); save(); });
-  $('#b-hdr').addEventListener('change', (e) => { b.hdrFix = e.target.checked; save(); });
-  $('#b-suffix').addEventListener('input', (e) => { b.suffix = cleanSuffix(e.target.value); save(); });
+  $('#b-amount').addEventListener('input', (e) => { S.blur.blurAmount = +e.target.value; syncBlur(); save(); });
+  segBind('b-fps', (v) => { S.blur.blurFps = +v; syncBlur(); save(); });
+  segBind('b-weighting', (v) => { S.blur.weighting = v; syncBlur(); save(); });
+  segBind('b-interp', (v) => { S.blur.interpolateFps = +v; syncBlur(); save(); });
+  $('#b-res').addEventListener('change', (e) => { S.blur.shortSide = +e.target.value; save(); });
+  segBind('b-quality', (v) => { S.blur.quality = v; syncBlur(); save(); });
+  segBind('b-encoder', (v) => { S.blur.encoder = v; syncBlur(); save(); });
+  segBind('b-codec', (v) => { S.blur.codec = v; syncBlur(); save(); });
+  $('#b-hdr').addEventListener('change', (e) => { S.blur.hdrFix = e.target.checked; save(); });
+  $('#b-suffix').addEventListener('input', (e) => { S.blur.suffix = cleanSuffix(e.target.value); save(); });
 }
 
 /* ---------------- queue ---------------- */
@@ -683,14 +680,17 @@ function setAccent(id) {
 }
 
 async function setMaterial(m, apply = true) {
+  if (!MATERIAL_NOTES[m]) m = 'liquid'; // old settings: mica/tabbed
   S.material = m;
   segSet('s-material', m);
   let ok = m !== 'off';
-  if (apply) ok = await invoke('set_material', { material: m }).catch(() => false);
-  document.body.classList.toggle('solid', !ok);
-  $('#s-material-note').textContent = m !== 'off' && !ok
-    ? 'Glass is not available on this version of Windows, so a solid background is used.'
-    : MATERIAL_NOTES[m] || '';
+  if (apply) ok = await invoke('set_material', { material: m }).catch(() => m === 'liquid');
+  const look = m === 'off' ? 'solid' : m === 'acrylic' && ok ? 'acrylic' : 'liquid';
+  document.body.classList.toggle('solid', look === 'solid');
+  document.body.classList.toggle('liquid', look === 'liquid');
+  $('#s-material-note').textContent = m === 'acrylic' && !ok
+    ? 'Acrylic is not available on this version of Windows, so liquid glass is used.'
+    : MATERIAL_NOTES[m];
   save();
 }
 
@@ -813,7 +813,145 @@ function wire() {
   listen('job-error', (e) => onError(e.payload));
 }
 
+/* ---------------- glass dropdown ---------------- */
+// Native <select> popups can't be styled in WebView2, so each one is swapped for a button plus a glass
+// listbox. It keeps .value and fires 'change' like a select, so the bind/sync code stays the same.
+
+let closeOpenDropdown = null;
+
+function glassSelect(sel) {
+  const opts = [...sel.options].map((o) => ({ v: o.value, t: o.textContent }));
+  const btn = h('button', 'dd');
+  btn.type = 'button';
+  btn.id = sel.id;
+  btn.setAttribute('aria-haspopup', 'listbox');
+  btn.setAttribute('aria-expanded', 'false');
+  const lbl = sel.closest('.row')?.querySelector('.lbl');
+  if (lbl) btn.setAttribute('aria-label', lbl.textContent.trim());
+  const val = h('span', 'dd-val');
+  btn.append(val);
+  btn.insertAdjacentHTML('beforeend', '<svg class="dd-chev" viewBox="0 0 10 6" aria-hidden="true"><path d="M1 1l4 4 4-4"/></svg>');
+
+  let value = sel.value;
+  let pop = null;
+  let active = 0;
+  let typed = '';
+  let typedAt = 0;
+  const show = () => { val.textContent = (opts.find((o) => o.v === value) || opts[0]).t; };
+  Object.defineProperty(btn, 'value', {
+    get: () => value,
+    set: (v) => {
+      v = String(v);
+      if (opts.some((o) => o.v === v)) { value = v; show(); }
+    },
+  });
+
+  const setActive = (i) => {
+    active = (i + opts.length) % opts.length;
+    [...pop.children].forEach((el, k) => el.classList.toggle('active', k === active));
+    pop.setAttribute('aria-activedescendant', pop.children[active].id);
+  };
+
+  const close = (refocus = false) => {
+    if (!pop) return;
+    const p = pop;
+    pop = null;
+    closeOpenDropdown = null;
+    btn.setAttribute('aria-expanded', 'false');
+    btn.classList.remove('open');
+    p.classList.remove('in');
+    p.classList.add('out');
+    setTimeout(() => p.remove(), 140);
+    if (refocus) btn.focus();
+  };
+
+  const pick = (v) => {
+    const changed = v !== value;
+    btn.value = v;
+    close(true);
+    if (changed) btn.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+
+  const place = () => {
+    const r = btn.getBoundingClientRect();
+    const w = Math.max(r.width, 168);
+    const ph = pop.offsetHeight;
+    const left = Math.min(Math.max(8, r.right - w), innerWidth - w - 8);
+    const up = innerHeight - r.bottom < ph + 12 && r.top > ph + 12;
+    pop.style.width = `${w}px`;
+    pop.style.left = `${left}px`;
+    pop.style.top = `${up ? r.top - ph - 6 : r.bottom + 6}px`;
+    pop.classList.toggle('up', up);
+  };
+
+  const onKey = (e) => {
+    if (e.key === 'ArrowDown') setActive(active + 1);
+    else if (e.key === 'ArrowUp') setActive(active - 1);
+    else if (e.key === 'Home') setActive(0);
+    else if (e.key === 'End') setActive(opts.length - 1);
+    else if (e.key === 'Enter' || e.key === ' ') pick(opts[active].v);
+    else if (e.key === 'Escape') close(true);
+    else if (e.key === 'Tab') { close(true); return; }
+    else if (e.key.length === 1) {
+      const now = Date.now();
+      typed = (now - typedAt > 700 ? '' : typed) + e.key.toLowerCase();
+      typedAt = now;
+      const i = opts.findIndex((o) => o.t.toLowerCase().startsWith(typed));
+      if (i >= 0) setActive(i);
+    } else return;
+    e.preventDefault();
+  };
+
+  const open = () => {
+    if (closeOpenDropdown) closeOpenDropdown();
+    pop = h('div', 'dd-pop');
+    pop.setAttribute('role', 'listbox');
+    pop.tabIndex = -1;
+    if (lbl) pop.setAttribute('aria-label', lbl.textContent.trim());
+    opts.forEach((o, i) => {
+      const el = h('div', 'dd-opt', o.t);
+      el.id = `${btn.id}-opt${i}`;
+      el.setAttribute('role', 'option');
+      el.setAttribute('aria-selected', String(o.v === value));
+      el.addEventListener('pointermove', () => { if (active !== i) setActive(i); });
+      el.addEventListener('click', () => pick(o.v));
+      pop.append(el);
+    });
+    pop.addEventListener('keydown', onKey);
+    document.body.append(pop);
+    place();
+    setActive(Math.max(0, opts.findIndex((o) => o.v === value)));
+    btn.setAttribute('aria-expanded', 'true');
+    btn.classList.add('open');
+    pop.focus({ preventScroll: true });
+    requestAnimationFrame(() => pop && pop.classList.add('in'));
+    closeOpenDropdown = close;
+  };
+
+  btn.addEventListener('click', () => (pop ? close(true) : open()));
+  btn.addEventListener('keydown', (e) => {
+    if (!pop && ['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(e.key)) { e.preventDefault(); open(); }
+  });
+  sel.replaceWith(btn);
+  show();
+}
+
+function initDropdowns() {
+  $$('select').forEach(glassSelect);
+  const dismiss = (e) => {
+    if (!closeOpenDropdown) return;
+    const t = e.target;
+    if (t instanceof Element && (t.closest('.dd-pop') || t.closest('.dd.open'))) return;
+    closeOpenDropdown();
+  };
+  document.addEventListener('pointerdown', dismiss, true);
+  document.addEventListener('scroll', dismiss, true);
+  addEventListener('resize', () => closeOpenDropdown && closeOpenDropdown());
+  addEventListener('blur', () => closeOpenDropdown && closeOpenDropdown());
+}
+
 async function boot() {
+  initDropdowns();
   initTooltips();
   wire();
   renderPresets();
@@ -831,7 +969,7 @@ async function boot() {
   if (init.caps) caps = init.caps;
   if (Array.isArray(init.videoExts) && init.videoExts.length) videoExts = init.videoExts.map((x) => x.toLowerCase());
   hasFfmpeg = init.ffmpeg !== false;
-  S = merge(structuredClone(DEFAULTS), init.settings);
+  merge(S, init.settings); // in place: the control handlers hold references into S
   if (!['convert', 'quick', 'blur'].includes(S.tab)) S.tab = 'convert';
   if (!caps.minterpolate) S.blur.interpolateFps = 0;
 

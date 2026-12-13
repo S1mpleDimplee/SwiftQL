@@ -1,4 +1,4 @@
-/* SwiftQL v2: Windows 11 window over Mica/Acrylic. The signature is the liquid-glass slider thumbs and toggles. */
+/* SwiftQL v2: liquid glass panels (look after MasterKPG/rust-glass), optional Windows Acrylic, or solid. */
 :root {
   --text: #f3f5f8;
   --muted: #9aa3af;
@@ -252,8 +252,8 @@ h2 { font: 600 20px/1.2 var(--font-d); margin: 4px 2px 12px; }
 .explain { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.35; }
 output { color: var(--text); font-weight: 600; }
 
-select, input[type="text"] {
-  min-width: 132px;
+input[type="text"] {
+  width: 132px;
   height: 32px;
   padding: 0 10px;
   border-radius: var(--r-sm);
@@ -261,19 +261,66 @@ select, input[type="text"] {
   background: var(--surface-2);
   box-shadow: inset 0 0 0 1px var(--stroke), inset 0 -1px 0 rgba(255, 255, 255, .08);
   outline: none;
+  user-select: text;
 }
-input[type="text"] { width: 132px; user-select: text; }
 input[type="text"]:focus { box-shadow: inset 0 0 0 1px var(--stroke), inset 0 -2px 0 var(--accent); }
-select {
-  appearance: none;
-  padding-right: 28px;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%239aa3af' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 10px center;
-  background-size: 10px 6px;
+input[type="text"]:hover { background-color: var(--surface-hi); }
+
+/* glass dropdown (replaces <select>, see glassSelect in app.js) */
+.dd {
+  display: inline-flex; align-items: center; justify-content: space-between; gap: 10px;
+  min-width: 132px; height: 32px;
+  padding: 0 10px 0 11px;
+  border: 0; border-radius: var(--r-sm);
+  background: linear-gradient(180deg, rgba(255, 255, 255, .1), rgba(255, 255, 255, .055));
+  box-shadow: inset 0 0 0 1px var(--stroke), inset 0 1px 0 rgba(255, 255, 255, .1);
+  text-align: left;
+  transition: background var(--t), box-shadow var(--t);
 }
-select:hover, input[type="text"]:hover { background-color: var(--surface-hi); }
-select option { background: #2a2e35; color: var(--text); }
+.dd:hover { background: linear-gradient(180deg, rgba(255, 255, 255, .14), rgba(255, 255, 255, .08)); }
+.dd.open { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent), 0 0 0 3px var(--accent-soft); }
+.dd-val { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dd-chev { width: 10px; height: 6px; flex: none; fill: none; stroke: var(--muted); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; transition: transform 220ms var(--spring); }
+.dd.open .dd-chev { transform: rotate(180deg); stroke: var(--text); }
+
+.dd-pop {
+  position: fixed; z-index: 60;
+  max-height: 300px; overflow-y: auto;
+  padding: 4px;
+  border-radius: var(--r);
+  background: linear-gradient(180deg, rgba(48, 53, 63, .78), rgba(30, 33, 40, .82));
+  backdrop-filter: blur(26px) saturate(180%);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, .12),
+    inset 0 1px 0 rgba(255, 255, 255, .22),
+    0 14px 40px rgba(0, 0, 0, .5), 0 2px 8px rgba(0, 0, 0, .3);
+  outline: none;
+  opacity: 0;
+  transform: translateY(-4px) scale(.98);
+  transform-origin: top right;
+  transition: opacity 140ms var(--ease), transform 200ms var(--spring);
+}
+.dd-pop.up { transform-origin: bottom right; transform: translateY(4px) scale(.98); }
+.dd-pop.in { opacity: 1; transform: none; }
+.dd-pop.out { opacity: 0; transition-duration: 120ms; pointer-events: none; }
+.dd-opt {
+  position: relative;
+  display: flex; align-items: center;
+  height: 32px;
+  padding: 0 10px 0 28px;
+  border-radius: var(--r-sm);
+  font-size: 13.5px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.dd-opt.active { background: rgba(255, 255, 255, .09); }
+.dd-opt[aria-selected="true"] { color: var(--accent); font-weight: 600; }
+.dd-opt[aria-selected="true"]::before {
+  content: ""; position: absolute; left: 10px; top: 50%;
+  width: 9px; height: 5px; margin-top: -4px;
+  border: solid currentColor; border-width: 0 0 1.6px 1.6px;
+  transform: rotate(-45deg);
+}
 
 /* segmented */
 .seg {
@@ -527,6 +574,74 @@ pre {
 }
 .about dt { color: var(--muted); }
 .about dd { margin: 0; user-select: text; }
+
+/* ---------- liquid glass ----------
+   After MasterKPG/rust-glass (a wgpu shader, which can't run inside a WebView): the window paints its own
+   soft backdrop and every panel is a lens over it: blur + saturation, a bright rim, a specular top edge,
+   a lit bevel in the corner and a faint chromatic fringe left/right. */
+body.liquid {
+  background: #14161b;
+  --glass-fill:
+    radial-gradient(140% 70% at 0% 0%, rgba(255, 255, 255, .075), transparent 46%),
+    linear-gradient(180deg, rgba(255, 255, 255, .075), rgba(255, 255, 255, .03));
+  --glass-edge:
+    inset 0 0 0 1px rgba(255, 255, 255, .095),
+    inset 0 1px 0 rgba(255, 255, 255, .2),
+    inset 0 -1px 0 rgba(255, 255, 255, .04),
+    inset 2px 0 0 -1px rgba(255, 120, 170, .07),
+    inset -2px 0 0 -1px rgba(110, 190, 255, .09);
+  --glass-shadow: 0 10px 30px rgba(0, 0, 0, .26), 0 1px 3px rgba(0, 0, 0, .2);
+  --glass-blur: blur(20px) saturate(170%) brightness(1.04);
+}
+body.liquid::before {
+  content: "";
+  position: fixed; inset: -10%;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(38% 46% at 12% 18%, color-mix(in srgb, var(--accent) 46%, transparent), transparent 70%),
+    radial-gradient(34% 40% at 88% 12%, rgba(167, 139, 250, .28), transparent 70%),
+    radial-gradient(44% 50% at 78% 92%, color-mix(in srgb, var(--accent) 30%, transparent), transparent 72%),
+    radial-gradient(30% 36% at 30% 96%, rgba(94, 224, 181, .16), transparent 70%),
+    linear-gradient(160deg, #1a1d24, #121419 60%, #16181e);
+  filter: blur(30px);
+}
+body.liquid :is(.group, .item, .preset, .dest, .drop) {
+  background: var(--glass-fill);
+  box-shadow: var(--glass-edge), var(--glass-shadow);
+  backdrop-filter: var(--glass-blur);
+}
+body.liquid .drop { border-color: rgba(255, 255, 255, .2); }
+body.liquid .drop:hover, body.liquid .dest:hover, body.liquid .preset:hover {
+  background:
+    radial-gradient(140% 70% at 0% 0%, rgba(255, 255, 255, .1), transparent 46%),
+    linear-gradient(180deg, rgba(255, 255, 255, .11), rgba(255, 255, 255, .05));
+}
+body.liquid .preset.on {
+  background:
+    radial-gradient(140% 70% at 0% 0%, rgba(255, 255, 255, .12), transparent 46%),
+    linear-gradient(180deg, color-mix(in srgb, var(--accent) 26%, transparent), color-mix(in srgb, var(--accent) 12%, transparent));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 60%, transparent), inset 0 1px 0 rgba(255, 255, 255, .25), var(--glass-shadow);
+}
+body.liquid .bar {
+  background: linear-gradient(180deg, rgba(255, 255, 255, .05), rgba(255, 255, 255, .02));
+  border-top: 0;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12);
+  backdrop-filter: var(--glass-blur);
+}
+body.liquid .tip {
+  background: linear-gradient(180deg, rgba(52, 57, 67, .8), rgba(34, 37, 44, .84));
+  backdrop-filter: blur(22px) saturate(170%);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .12), inset 0 1px 0 rgba(255, 255, 255, .2), 0 10px 28px rgba(0, 0, 0, .45);
+}
+body.liquid dialog.sheet {
+  background:
+    radial-gradient(120% 50% at 0% 0%, rgba(255, 255, 255, .08), transparent 50%),
+    linear-gradient(180deg, rgba(44, 49, 58, .82), rgba(28, 31, 37, .88));
+  backdrop-filter: blur(30px) saturate(180%);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .12), inset 0 1px 0 rgba(255, 255, 255, .22), 0 28px 70px rgba(0, 0, 0, .55);
+}
+body.liquid dialog::backdrop { background: rgba(8, 9, 12, .4); backdrop-filter: blur(4px); }
 
 /* ---------- small windows ---------- */
 @media (max-width: 860px) {

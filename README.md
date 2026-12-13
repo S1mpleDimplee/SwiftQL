@@ -6,7 +6,7 @@ A fast local video tool for Windows. Re-encode clips at a high bitrate so TikTok
 - **Quick copy**: puts the same video and sound into a clean MP4, no re-encoding.
 - **Motion blur**: blends frames of 120/240 fps clips into motion blur (amount, output fps, weighting, optional frame interpolation).
 - NVIDIA GPU encoding (NVENC) with automatic CPU fallback.
-- Windows 11 Mica/Acrylic window and a tooltip on every option.
+- Liquid glass or Windows Acrylic window and a tooltip on every option.
 
 Suggested workflow: blur first, edit, then export with the TikTok preset.
 
