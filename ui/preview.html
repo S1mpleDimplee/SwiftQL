@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SwiftQL preview</title>
+<style>
+:root {
+  --accent: #6cb8ff;
+  --text: #f3f5f8;
+  --muted: #a3acb8;
+  --ease: cubic-bezier(.2, .8, .2, 1);
+  --font: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-d: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: #08080a; color: var(--text);
+  font: 14px/1.45 var(--font);
+  overflow: hidden; user-select: none; cursor: default;
+  -webkit-font-smoothing: antialiased;
+}
+body.idle { cursor: none; }
+#frame {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  object-fit: contain; display: block;
+  transition: opacity 200ms var(--ease);
+}
+body:not(.has-frame) #frame { opacity: 0; }
+body.finished #frame { opacity: .35; }
+
+/* top bar: what is rendering + window buttons; fades out when the mouse rests */
+.hud {
+  position: absolute; left: 0; right: 0; top: 0;
+  display: flex; align-items: flex-start; gap: 16px;
+  padding: 18px 20px 40px;
+  background: linear-gradient(rgba(0, 0, 0, .65), transparent);
+  transition: opacity 300ms var(--ease);
+}
+body.idle .hud { opacity: 0; }
+.title { flex: 1; min-width: 0; }
+#name { font: 600 17px var(--font-d); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#count { color: var(--muted); font-size: 13px; }
+.btns { display: flex; gap: 6px; }
+.btns button {
+  display: grid; place-items: center; width: 36px; height: 36px; padding: 0;
+  border: 0; border-radius: 8px; background: rgba(255, 255, 255, .1); color: var(--text);
+  cursor: pointer; transition: background 140ms var(--ease);
+}
+.btns button:hover { background: rgba(255, 255, 255, .2); }
+.btns button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* bottom: progress, always visible */
+.bar {
+  position: absolute; left: 0; right: 0; bottom: 0;
+  padding: 40px 20px 16px;
+  background: linear-gradient(transparent, rgba(0, 0, 0, .6));
+}
+.meta { display: flex; justify-content: space-between; gap: 16px; margin-bottom: 8px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+#pct { color: var(--text); font-weight: 600; }
+.track { height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .14); overflow: hidden; }
+#fill { height: 100%; width: 0; background: var(--accent); border-radius: inherit; transition: width 400ms linear; }
+
+/* waiting / finished message in the middle */
+.center {
+  position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none;
+}
+.msg {
+  display: flex; flex-direction: column; align-items: center; gap: 14px;
+  max-width: 420px; padding: 0 24px; text-align: center;
+  transition: opacity 200ms var(--ease);
+}
+body.has-frame:not(.finished) .msg { opacity: 0; }
+#msg-title { font: 600 20px var(--font-d); }
+#msg-sub { color: var(--muted); }
+.spin {
+  width: 34px; height: 34px; border-radius: 50%;
+  border: 3px solid rgba(255, 255, 255, .14); border-top-color: var(--accent);
+  animation: spin 800ms linear infinite;
+}
+body.finished .spin { display: none; }
+.done-ic { display: none; width: 44px; height: 44px; color: var(--accent); }
+body.finished .done-ic { display: block; }
+#close-big {
+  display: none; pointer-events: auto; margin-top: 4px;
+  padding: 9px 20px; border: 0; border-radius: 8px;
+  background: var(--accent); color: #06121f; font: 600 14px var(--font); cursor: pointer;
+}
+body.finished #close-big { display: block; }
+.keys { color: var(--muted); font-size: 12.5px; }
+.keys kbd {
+  display: inline-block; min-width: 22px; padding: 1px 6px; margin: 0 2px;
+  border-radius: 4px; background: rgba(255, 255, 255, .12); font: 12px var(--font); color: var(--text);
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .spin { animation-duration: 2400ms; }
+  #fill { transition: none; }
+}
+</style>
+</head>
+<body>
+<canvas id="frame"></canvas>
+
+<div class="center">
+  <div class="msg" aria-live="polite">
+    <div class="spin" aria-hidden="true"></div>
+    <svg class="done-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M7.5 12.5l3 3 6-6.5"/></svg>
+    <div id="msg-title">Waiting for the render to start</div>
+    <div id="msg-sub">Frames show up here while SwiftQL renders.</div>
+    <button id="close-big">Close preview</button>
+  </div>
+</div>
+
+<div class="hud">
+  <div class="title">
+    <div id="name">Live preview</div>
+    <div id="count"></div>
+  </div>
+  <div class="keys"><kbd>F</kbd> fullscreen <kbd>Esc</kbd> close</div>
+  <div class="btns">
+    <button id="b-full" aria-label="Toggle fullscreen" title="Fullscreen (F)"><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3 7.5V3h4.5M12.5 3H17v4.5M17 12.5V17h-4.5M7.5 17H3v-4.5"/></svg></button>
+    <button id="b-close" aria-label="Close preview" title="Close (Esc). The render keeps going."><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M5 5l10 10M15 5L5 15"/></svg></button>
+  </div>
+</div>
+
+<div class="bar">
+  <div class="meta"><span><span id="pct">0%</span> <span id="pass"></span></span><span id="speed"></span></div>
+  <div class="track"><div id="fill"></div></div>
+</div>
+
+<script>
+const { invoke } = window.__TAURI__.core;
+const { listen, emit } = window.__TAURI__.event;
+const win = window.__TAURI__.window.getCurrentWindow();
+const $ = (s) => document.querySelector(s);
+const body = document.body;
+const canvas = $('#frame');
+const ctx = canvas.getContext('2d');
+
+let job = null;      // { id, name, i, n }
+let pct = 0;
+let gotFrame = false;
+let lastSig = '';
+let polling = false;
+
+function fmtTime(sec) {
+  sec = Math.max(0, Math.round(sec || 0));
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = String(sec % 60).padStart(2, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`;
+}
+
+function setMsg(title, sub) {
+  $('#msg-title').textContent = title;
+  $('#msg-sub').textContent = sub;
+}
+
+function showProgress(p) {
+  if (!p) return;
+  pct = Math.min(100, Math.max(pct, p.pct || 0));
+  $('#pct').textContent = Math.floor(pct) + '%';
+  $('#fill').style.width = pct + '%';
+  $('#pass').textContent = p.passes > 1 ? `pass ${p.pass} of ${p.passes}` : '';
+  const bits = [];
+  if (p.speed) bits.push(`${p.speed.toFixed(2)}x speed`);
+  if (p.etaSec != null) bits.push(`${fmtTime(p.etaSec)} left`);
+  $('#speed').textContent = bits.join(', ');
+  if (!gotFrame) {
+    if (p.passes > 1 && p.pass < p.passes) setMsg(`Analyzing the clip (pass ${p.pass} of ${p.passes})`, 'Frames show up when the last pass starts.');
+    else setMsg('Waiting for the first frame', 'This takes a few seconds when a render starts.');
+  }
+}
+
+function startJob(j) {
+  if (!j) return;
+  if (j.accent) document.documentElement.style.setProperty('--accent', j.accent);
+  const fresh = !job || job.id !== j.id;
+  job = j;
+  body.classList.remove('finished');
+  $('#name').textContent = j.name;
+  $('#count').textContent = j.n > 1 ? `Video ${j.i} of ${j.n}` : '';
+  if (fresh) {
+    pct = 0;
+    gotFrame = false;
+    lastSig = '';
+    body.classList.remove('has-frame');
+    $('#fill').style.width = '0%';
+    $('#pct').textContent = '0%';
+    $('#pass').textContent = '';
+    $('#speed').textContent = '';
+    setMsg('Waiting for the first frame', 'This takes a few seconds when a render starts.');
+  }
+  showProgress(j.progress);
+}
+
+function finish({ done, failed, stopped }) {
+  job = null;
+  body.classList.add('finished');
+  $('#fill').style.width = stopped ? $('#fill').style.width : '100%';
+  if (stopped) setMsg('Rendering stopped', done ? `${done} ${done === 1 ? 'video was' : 'videos were'} finished before you stopped.` : 'No video was finished.');
+  else if (failed && !done) setMsg('The render did not finish', 'Check the video in SwiftQL to see what went wrong.');
+  else {
+    $('#pct').textContent = '100%';
+    $('#speed').textContent = '';
+    setMsg(done === 1 ? 'Your video is ready' : `${done} videos are ready`, failed ? `${failed} did not finish. Check them in SwiftQL.` : `Find ${done === 1 ? 'it' : 'them'} in your output folder or in History.`);
+    $('#count').textContent = '';
+  }
+  $('#close-big').focus();
+}
+
+// Cheap "same picture?" check so an unchanged frame is not drawn again.
+function sig(b) {
+  const u = new Uint8Array(b);
+  let s = u.length + ':';
+  for (let i = 0; i < 48; i++) s += u[Math.floor((i / 48) * (u.length - 1))] + ',';
+  return s;
+}
+
+async function pollFrame() {
+  if (!job || polling || document.hidden) return;
+  polling = true;
+  try {
+    const buf = await invoke('preview_frame');
+    if (buf && buf.byteLength) {
+      const s = sig(buf);
+      if (s !== lastSig) {
+        // Decode first, then draw in one go: the old frame stays until the new one is ready,
+        // so nothing flashes.
+        const bmp = await createImageBitmap(new Blob([buf], { type: 'image/jpeg' }));
+        if (canvas.width !== bmp.width || canvas.height !== bmp.height) {
+          canvas.width = bmp.width;
+          canvas.height = bmp.height;
+        }
+        ctx.drawImage(bmp, 0, 0);
+        bmp.close();
+        lastSig = s;
+        if (!gotFrame) { gotFrame = true; body.classList.add('has-frame'); }
+      }
+    }
+  } catch { /* skip this tick */ }
+  polling = false;
+}
+setInterval(pollFrame, 200);
+
+listen('preview-job', (e) => startJob(e.payload));
+listen('preview-state', (e) => { if (e.payload?.job) startJob(e.payload.job); });
+listen('preview-finished', (e) => finish(e.payload || {}));
+listen('job-progress', (e) => { if (job && e.payload.id === job.id) showProgress(e.payload.data); });
+listen('job-done', (e) => {
+  if (job && e.payload.id === job.id) { pct = 100; $('#fill').style.width = '100%'; $('#pct').textContent = '100%'; }
+});
+emit('preview-hello').catch(() => {});
+
+const close = () => win.close();
+const toggleFull = async () => { await win.setFullscreen(!(await win.isFullscreen())); };
+$('#b-close').addEventListener('click', close);
+$('#close-big').addEventListener('click', close);
+$('#b-full').addEventListener('click', toggleFull);
+canvas.addEventListener('dblclick', toggleFull);
+addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') { e.preventDefault(); close(); }
+  else if (e.key === 'f' || e.key === 'F' || e.key === 'F11') { e.preventDefault(); toggleFull(); }
+});
+addEventListener('contextmenu', (e) => e.preventDefault());
+
+// Hide the top bar and the pointer when the mouse rests.
+let idleTimer = 0;
+const wake = () => {
+  body.classList.remove('idle');
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => body.classList.add('idle'), 2500);
+};
+addEventListener('mousemove', wake);
+addEventListener('keydown', wake);
+wake();
+</script>
+</body>
+</html>

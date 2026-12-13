@@ -2,7 +2,7 @@
 /* SwiftQL v2 front end. Talks to the Rust side through window.__TAURI__ (withGlobalTauri). */
 
 const { invoke } = window.__TAURI__.core;
-const { listen } = window.__TAURI__.event;
+const { listen, emit } = window.__TAURI__.event;
 const appWin = window.__TAURI__.window.getCurrentWindow();
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -21,6 +21,7 @@ const DEFAULTS = {
   accent: '#6cb8ff',
   destDir: null,
   notify: true,
+  preview: true,
   tab: 'convert',
   defaultsV: 0,
   convert: {
@@ -776,14 +777,14 @@ function buildSpec(it) {
       interpolateFps: b.interpolateFps, quality: b.quality, shortSide: b.shortSide, fps: 0,
       hdrFix: b.hdrFix, encoder: b.encoder, codec: b.codec, suffix: b.suffix || 'blur',
       deduplicate: b.deduplicate && b.interpolateFps > 0, timescale: b.timescale,
-      brightness: b.brightness, contrast: b.contrast, saturation: b.saturation,
+      brightness: b.brightness, contrast: b.contrast, saturation: b.saturation, preview: !!S.preview,
     };
   }
   const c = S.convert;
   return {
     ...base, shortSide: c.shortSide, fps: c.fps, bitrateKbps: c.bitrateKbps, audioKbps: c.audioKbps,
     codec: c.codec, encoder: c.encoder, hdrFix: c.hdrFix, sharpen: c.sharpen, twoPass: c.twoPass,
-    suffix: c.suffix || (c.preset === 'tiktok' ? 'tiktok' : 'swiftql'),
+    suffix: c.suffix || (c.preset === 'tiktok' ? 'tiktok' : 'swiftql'), preview: !!S.preview,
   };
 }
 
@@ -795,7 +796,15 @@ function startQueue() {
   stopping = false;
   batch = { done: 0, failed: 0, total: waiting.length, mode: S.tab };
   items.forEach(renderItem);
+  if (S.preview && batch.mode !== 'quick') invoke('open_preview').catch(() => {});
   next();
+}
+
+/* The preview window (preview.html) listens for these. */
+function previewJob() {
+  if (!current || batch.mode === 'quick') return null;
+  return { id: current.jobId, name: current.name, i: batch.done + batch.failed + 1, n: batch.total,
+    accent: S.accent, progress: current.progress };
 }
 
 async function next() {
@@ -809,6 +818,7 @@ async function next() {
   renderItem(it);
   updateQueue();
   setStatus(`Video ${batch.done + batch.failed + 1} of ${batch.total}`);
+  if (batch.mode !== 'quick') emit('preview-job', previewJob()).catch(() => {});
   it.el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   try {
     await invoke('start_job', { id: it.jobId, spec: buildSpec(it) });
@@ -824,6 +834,7 @@ function finishQueue() {
   items.forEach(renderItem);
   updateQueue();
   const { done, failed } = batch;
+  if (batch.mode !== 'quick') emit('preview-finished', { done, failed, stopped: done + failed < batch.total }).catch(() => {});
   if (!done && !failed) { setStatus(''); return; }
   let txt = `${plural(done, 'video', 'videos')} done`;
   if (failed) txt += `, ${failed} not finished`;
@@ -878,6 +889,108 @@ function onDone({ id, data }) {
 function onError({ id, data }) {
   const it = byJob(id);
   if (it) jobFailed(it, data);
+}
+
+/* ---------------- stats ---------------- */
+
+const ST_KEEP = 60;
+const stHist = {};
+let stTimer = 0;
+let stBusy = false;
+
+function stCard(grid, key, name) {
+  const c = h('div', 'st-card');
+  c.id = 'st-' + key;
+  const top = h('div', 'st-top');
+  top.append(h('span', 'st-name', name), h('span', 'st-val', '-'));
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('class', 'st-spark');
+  svg.setAttribute('viewBox', `0 0 ${ST_KEEP - 1} 100`);
+  svg.setAttribute('preserveAspectRatio', 'none');
+  for (const cls of ['bl', 'ar', 'ln']) {
+    const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    p.setAttribute('class', cls);
+    svg.append(p);
+  }
+  svg.firstChild.setAttribute('d', `M0,99L${ST_KEEP - 1},99`);
+  c.append(top, svg, h('div', 'st-sub', ''));
+  $(grid).append(c);
+}
+
+function stSet(key, pct, val, sub) {
+  const c = $('#st-' + key);
+  const list = (stHist[key] ||= []);
+  list.push(Math.max(0, Math.min(100, pct || 0)));
+  if (list.length > ST_KEEP) list.shift();
+  c.querySelector('.st-val').textContent = val;
+  c.querySelector('.st-sub').textContent = sub;
+  const off = ST_KEEP - list.length;
+  const pts = list.map((v, i) => `${off + i},${(100 - v).toFixed(1)}`);
+  const [ln, ar] = [c.querySelector('.ln'), c.querySelector('.ar')];
+  ln.setAttribute('d', 'M' + pts.join('L'));
+  ar.setAttribute('d', `M${off},100L${pts.join('L')}L${ST_KEEP - 1},100Z`);
+}
+
+const fmtGB = (b) => (b / 1073741824).toFixed(b >= 10737418240 ? 0 : 1) + ' GB';
+const fmtMem = (b) => (b >= 1073741824 ? fmtGB(b) : Math.round(b / 1048576) + ' MB');
+const fmtPct = (v) => (v >= 10 ? Math.round(v) : (Math.round(v * 10) / 10)) + '%';
+
+function renderStats(st) {
+  stSet('cpu', st.cpu, fmtPct(st.cpu), plural(st.cores, 'core', 'cores'));
+  const memPct = st.memTotal ? (st.memUsed / st.memTotal) * 100 : 0;
+  stSet('mem', memPct, fmtPct(memPct), `${fmtGB(st.memUsed)} of ${fmtGB(st.memTotal)}`);
+  const g = st.gpu;
+  $('#st-gpu').hidden = !g;
+  if (g) {
+    const bits = [`${fmtMem(g.memUsed)} of ${fmtGB(g.memTotal)}`];
+    if (g.temp != null) bits.push(`${Math.round(g.temp)}°C`);
+    stSet('gpu', g.util, fmtPct(g.util), bits.join(', '));
+    $('#st-gpu .st-name').textContent = g.name.replace(/^NVIDIA (GeForce )?/, '') || 'GPU';
+  }
+  stSet('win', st.app.cpu, fmtPct(st.app.cpu), `${fmtMem(st.app.mem)} memory`);
+  const ff = st.ffmpeg;
+  stSet('ff', ff.cpu, ff.count ? fmtPct(ff.cpu) : 'Idle',
+    ff.count ? `${fmtMem(ff.mem)} memory` : 'Starts when you render');
+  const totPct = st.app.cpu + ff.cpu;
+  stSet('tot', totPct, fmtPct(totPct), `${fmtMem(st.app.mem + ff.mem)} memory`);
+  renderStatsJob();
+}
+
+function renderStatsJob() {
+  const el = $('#st-job');
+  el.textContent = '';
+  if (!current) { el.textContent = running ? 'Getting the next video ready...' : 'Nothing is rendering right now.'; return; }
+  const p = current.progress;
+  el.append('Rendering ', h('b', '', current.name));
+  const bits = [`${Math.floor(current.pct || 0)}%`];
+  if (p?.speed) bits.push(`${p.speed.toFixed(2)}x speed`);
+  if (p?.passes > 1) bits.push(`pass ${p.pass} of ${p.passes}`);
+  if (p?.encoder) bits.push(p.encoder);
+  el.append(', ' + bits.join(', '));
+}
+
+async function pollStats() {
+  if (stBusy) return;
+  stBusy = true;
+  try { renderStats(await invoke('get_stats')); } catch { /* keep the last numbers */ }
+  stBusy = false;
+}
+
+function openStats() {
+  const d = $('#dlg-stats');
+  if (!$('#st-cpu')) {
+    stCard('#st-pc', 'cpu', 'CPU');
+    stCard('#st-pc', 'mem', 'Memory');
+    stCard('#st-pc', 'gpu', 'GPU');
+    stCard('#st-app', 'tot', 'Total');
+    stCard('#st-app', 'win', 'App window');
+    stCard('#st-app', 'ff', 'FFmpeg render');
+    $('#st-gpu').hidden = true;
+  }
+  d.showModal();
+  pollStats();
+  clearInterval(stTimer);
+  stTimer = setInterval(pollStats, 1000);
 }
 
 /* ---------------- history ---------------- */
@@ -1215,6 +1328,13 @@ function wire() {
   $('#quit-yes').addEventListener('click', () => invoke('quit_app'));
   $('#noff-close').addEventListener('click', () => $('#dlg-noff').close());
   $('#btn-history').addEventListener('click', openHistory);
+  $('#btn-stats').addEventListener('click', openStats);
+  $('#st-close').addEventListener('click', () => $('#dlg-stats').close());
+  $('#dlg-stats').addEventListener('close', () => clearInterval(stTimer));
+  $('#s-preview').addEventListener('change', (e) => { S.preview = e.target.checked; save(); });
+  listen('preview-hello', () => {
+    emit('preview-state', running ? { job: previewJob() } : { job: null }).catch(() => {});
+  });
   segBind('h-tab', (v) => { histTab = v; renderHistory(); });
   $('#h-close').addEventListener('click', () => $('#dlg-history').close());
   $('#h-clear').addEventListener('click', () => { S.history[histTab] = []; save(); renderHistory(); });
@@ -1455,6 +1575,7 @@ async function boot() {
   updateProfileBars();
   $('#q-suffix').value = S.quick.suffix;
   $('#s-notify').checked = S.notify;
+  $('#s-preview').checked = S.preview;
   const oldAccent = ACCENTS.find((a) => a.id === S.accent);
   setAccent(oldAccent ? oldAccent.color : S.accent);
   setMaterial(S.material, migrated); // the backend already applied the saved one at startup

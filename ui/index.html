@@ -19,6 +19,7 @@
     <span class="tab-pill" aria-hidden="true"></span>
   </nav>
   <div class="win" data-tauri-drag-region>
+    <button class="icon-btn" id="btn-stats" aria-label="Stats" data-tip="Live CPU, memory and GPU use of your PC and of SwiftQL while it renders."><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 11h3l2-5 3.5 9 2-4h4.5"/></svg></button>
     <button class="icon-btn" id="btn-history" aria-label="History" data-tip="Videos you finished, per tab."><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="7"/><path d="M10 6v4l2.6 1.6"/></svg></button>
     <button class="icon-btn" id="btn-settings" aria-label="App settings" data-tip="App settings: window glass, accent color, notifications."></button>
     <span class="win-sep"></span>
@@ -271,6 +272,10 @@
     <span class="lbl">Notify when done</span>
     <label class="switch"><input type="checkbox" id="s-notify"><span></span></label>
   </div>
+  <div class="row" data-tip="Opens a fullscreen window that shows the frames while a convert or motion blur video renders. Press Esc to close it, the render keeps going.">
+    <span class="lbl">Live preview window</span>
+    <label class="switch"><input type="checkbox" id="s-preview"><span></span></label>
+  </div>
   <dl class="about" id="about"></dl>
   <div class="actions"><button class="primary" value="close" formmethod="dialog" id="s-close">Done</button></div>
 </dialog>
@@ -317,6 +322,17 @@
     <button class="ghost" id="h-clear">Clear history</button>
     <button class="primary" id="h-close">Close</button>
   </div>
+</dialog>
+
+<dialog id="dlg-stats" class="sheet wide">
+  <h3>Stats</h3>
+  <p class="lead">Updates every second. CPU works like Task Manager: 100% means every core is busy.</p>
+  <h4 class="st-h">This PC</h4>
+  <div class="st-grid" id="st-pc"></div>
+  <h4 class="st-h">SwiftQL</h4>
+  <div class="st-grid" id="st-app"></div>
+  <p class="st-job" id="st-job"></p>
+  <div class="actions"><button class="primary" id="st-close">Close</button></div>
 </dialog>
 
 <dialog id="dlg-noff" class="sheet">

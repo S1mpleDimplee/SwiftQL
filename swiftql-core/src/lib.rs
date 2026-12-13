@@ -4,6 +4,7 @@ mod args;
 mod bins;
 mod job;
 mod probe;
+mod stats;
 
 pub use args::{
     atempo_chain, blend_weights, blur_timescale, build_args, frames_blended, Codec, EncoderPref, JobKind, JobSpec, Plan, Quality,
@@ -12,6 +13,7 @@ pub use args::{
 pub use bins::{command, detect_caps, find_bins, Bins, Caps};
 pub use job::{run_job, unique_output, JobError, JobHandle, JobResult, Progress};
 pub use probe::{probe, thumbnail, ProbeInfo};
+pub use stats::{Gpu, Stats, StatsSampler, Usage};
 
 /// File extensions the app accepts as video.
 pub const VIDEO_EXTS: &[&str] = &[

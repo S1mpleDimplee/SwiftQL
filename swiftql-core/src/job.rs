@@ -52,6 +52,7 @@ impl JobError {
 pub struct JobHandle {
     cancelled: Arc<AtomicBool>,
     child: Arc<Mutex<Option<Child>>>,
+    preview: Arc<Mutex<Option<PathBuf>>>,
 }
 
 impl JobHandle {
@@ -70,6 +71,17 @@ impl JobHandle {
 
     pub fn is_cancelled(&self) -> bool {
         self.cancelled.load(Ordering::SeqCst)
+    }
+
+    fn set_preview(&self, path: Option<PathBuf>) {
+        *self.preview.lock().unwrap_or_else(|e| e.into_inner()) = path;
+    }
+
+    /// The newest live preview JPEG, if this job writes one and a whole picture is on disk.
+    pub fn preview_frame(&self) -> Option<Vec<u8>> {
+        let path = self.preview.lock().ok()?.clone()?;
+        let data = std::fs::read(path).ok()?;
+        (data.len() > 4 && data.starts_with(&[0xFF, 0xD8]) && data.ends_with(&[0xFF, 0xD9])).then_some(data)
     }
 }
 
@@ -101,6 +113,10 @@ fn temp_dir() -> PathBuf {
         .map(|d| d.as_nanos())
         .unwrap_or(0);
     std::env::temp_dir().join(format!("swiftql-{}-{nanos}", std::process::id()))
+}
+
+fn preview_broke(log: &str) -> bool {
+    ["preview.jpg", "mjpeg", "image2", "complex filter", "[pv]", "atomic_writing"].iter().any(|k| log.contains(k))
 }
 
 fn last_line(log: &str) -> String {
@@ -241,6 +257,7 @@ fn attempt(
     let tmp = temp_dir();
     let _ = std::fs::create_dir_all(&tmp);
     let passlog = tmp.join("pass");
+    handle.set_preview(spec.preview.then(|| tmp.join("preview.jpg")));
     let result = (|| {
         let passes = build_args(spec, info, caps, encoder, part, &passlog).map_err(JobError::new)?;
         let n = passes.len() as u32;
@@ -251,6 +268,7 @@ fn attempt(
         }
         Ok(())
     })();
+    handle.set_preview(None);
     let _ = std::fs::remove_dir_all(&tmp);
     result
 }
@@ -280,13 +298,23 @@ pub fn run_job(
     let mut notes = plan.notes.clone();
     let mut encoder = plan.encoder.clone();
 
-    let mut res = attempt(bins, spec, info, caps, &encoder, &part, handle, &mut on_progress);
+    let mut spec = std::borrow::Cow::Borrowed(spec);
+    let mut res = attempt(bins, &spec, info, caps, &encoder, &part, handle, &mut on_progress);
+    if let Err(e) = &res {
+        // The preview is a nice-to-have: if its extra output broke ffmpeg, render once more without it.
+        if !e.cancelled && spec.preview && preview_broke(&e.log) {
+            let _ = std::fs::remove_file(&part);
+            notes.push("Live preview didn't work for this clip, rendered without it.".into());
+            spec.to_mut().preview = false;
+            res = attempt(bins, &spec, info, caps, &encoder, &part, handle, &mut on_progress);
+        }
+    }
     if let Err(e) = &res {
         if !e.cancelled && encoder.ends_with("_nvenc") && caps.libx264 {
             let _ = std::fs::remove_file(&part);
             notes.push("GPU encoder failed, used CPU instead.".into());
             encoder = "libx264".into();
-            res = attempt(bins, spec, info, caps, &encoder, &part, handle, &mut on_progress);
+            res = attempt(bins, &spec, info, caps, &encoder, &part, handle, &mut on_progress);
         }
     }
     if let Err(e) = res {

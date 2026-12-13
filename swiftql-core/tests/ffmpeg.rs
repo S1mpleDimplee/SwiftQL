@@ -79,3 +79,20 @@ fn cancel_stops() {
     assert_eq!(left.len(), 1, "{left:?}");
     let _ = std::fs::remove_dir_all(src.parent().unwrap());
 }
+
+#[test]
+fn live_preview_frames() {
+    let Some((bins, caps, src)) = setup("preview") else { return };
+    let info = probe(&bins, &src).unwrap();
+    let spec = JobSpec { input: src.clone(), encoder: EncoderPref::Cpu, short_side: 720, fps: 60,
+        bitrate_kbps: 4000, preview: true, ..Default::default() };
+    let h = JobHandle::new();
+    let mut got = false;
+    let r = run_job(&bins, &spec, &info, &caps, &h, |_| { got |= h.preview_frame().is_some(); }).expect("job");
+    assert!(r.notes.iter().all(|n| !n.contains("preview")), "{:?}", r.notes);
+    assert!(got, "no preview frame seen while rendering");
+    assert!(h.preview_frame().is_none());
+    let out = probe(&bins, &r.output).unwrap();
+    assert_eq!((out.width, out.height), (1280, 720));
+    let _ = std::fs::remove_dir_all(src.parent().unwrap());
+}

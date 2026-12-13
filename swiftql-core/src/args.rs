@@ -93,6 +93,8 @@ pub struct JobSpec {
     pub quality: Quality,
     /// Added to the file name: clip_tiktok.mp4
     pub suffix: String,
+    /// Also write a small JPEG of the newest frame (4 a second) for the live preview window.
+    pub preview: bool,
 }
 
 impl Default for JobSpec {
@@ -121,6 +123,7 @@ impl Default for JobSpec {
             saturation: 1.0,
             quality: Quality::High,
             suffix: "swiftql".into(),
+            preview: false,
         }
     }
 }
@@ -328,11 +331,21 @@ pub fn build_args(
     passlog: &Path,
 ) -> Result<Vec<Vec<String>>, String> {
     let input = spec.input.to_string_lossy().to_string();
-    let head = |a: &mut Vec<String>| {
+    // `graph` = a -filter_complex that ends in [v]; None maps the input video directly.
+    let head_with = |a: &mut Vec<String>, graph: Option<&str>| {
         a.extend(["-hide_banner", "-nostdin", "-y", "-i"].map(s));
         a.push(input.clone());
-        a.extend(["-map", "0:v:0", "-map", "0:a:0?", "-sn", "-dn", "-map_metadata", "-1", "-map_chapters", "-1"].map(s));
+        let vmap = match graph {
+            Some(g) => {
+                a.extend([s("-filter_complex"), g.to_string()]);
+                "[v]"
+            }
+            None => "0:v:0",
+        };
+        a.extend([s("-map"), s(vmap)]);
+        a.extend(["-map", "0:a:0?", "-sn", "-dn", "-map_metadata", "-1", "-map_chapters", "-1"].map(s));
     };
+    let head = |a: &mut Vec<String>| head_with(a, None);
     let tail = |a: &mut Vec<String>| {
         a.extend(["-movflags", "+faststart", "-f", "mp4"].map(s));
         a.push(part.to_string_lossy().to_string());
@@ -418,10 +431,20 @@ pub fn build_args(
 
     let audio_kbps = if spec.kind == JobKind::Blur { 320 } else { spec.audio_kbps.clamp(64, 512) };
     let ts = blur_timescale(spec);
+    // Live preview: split the finished frames, the copy goes to a JPEG that ffmpeg keeps
+    // overwriting (atomically, so a reader never sees half a picture).
+    let preview = spec.preview.then(|| passlog.with_file_name("preview.jpg"));
+    let graph = preview.as_ref().map(|_| {
+        format!(
+            "[0:v:0]{},split=2[v][p];[p]fps=4,scale=1280:720:force_original_aspect_ratio=decrease,format=yuvj420p[pv]",
+            filters.join(",")
+        )
+    });
     let full = |extra: &[String]| {
         let mut a = Vec::new();
-        head(&mut a);
-        a.extend(v.iter().cloned());
+        head_with(&mut a, graph.as_deref());
+        // With a graph the filters live in it, so drop the leading "-vf <filters>".
+        a.extend(v.iter().skip(if graph.is_some() { 2 } else { 0 }).cloned());
         a.extend(extra.iter().cloned());
         if has_audio {
             if (ts - 1.0).abs() > 1e-6 {
@@ -433,6 +456,10 @@ pub fn build_args(
             a.extend(["-ar", "48000"].map(s));
         }
         tail(&mut a);
+        if let Some(p) = &preview {
+            a.extend(["-map", "[pv]", "-c:v", "mjpeg", "-q:v", "4", "-f", "image2", "-update", "1", "-atomic_writing", "1"].map(s));
+            a.push(p.to_string_lossy().to_string());
+        }
         a
     };
 
@@ -587,6 +614,26 @@ mod tests {
         assert_eq!(atempo_chain(4.0), "atempo=2,atempo=2");
         assert_eq!(blur_timescale(&JobSpec { timescale: 0.5, ..Default::default() }), 1.0);
         assert_eq!(blur_timescale(&JobSpec { kind: JobKind::Blur, timescale: f64::NAN, ..Default::default() }), 1.0);
+    }
+
+    #[test]
+    fn preview_output() {
+        let spec = JobSpec { input: "in.mov".into(), preview: true, two_pass: true, ..Default::default() };
+        let a = build_args(&spec, &info(), &caps(), "libx264", Path::new("o.mp4"), Path::new("t/pass")).unwrap();
+        assert_eq!(a.len(), 2);
+        let p1 = a[0].join(" ");
+        assert!(p1.contains("-vf ") && !p1.contains("preview"), "{p1}");
+        let j = a[1].join(" ");
+        assert!(j.contains("-filter_complex [0:v:0]"), "{j}");
+        assert!(j.contains("split=2[v][p];[p]fps=4"), "{j}");
+        assert!(j.contains("-map [v] -map 0:a:0?"), "{j}");
+        assert!(!j.contains("-vf "), "{j}");
+        assert!(j.contains("-c:v libx264"), "{j}");
+        let pv = Path::new("t").join("preview.jpg").to_string_lossy().to_string();
+        assert!(j.ends_with(&format!("-atomic_writing 1 {pv}")), "{j}");
+        let q = JobSpec { kind: JobKind::Quick, preview: true, ..spec };
+        let j = build_args(&q, &info(), &caps(), "copy", Path::new("o.mp4"), Path::new("t/pass")).unwrap()[0].join(" ");
+        assert!(!j.contains("preview"), "{j}");
     }
 
     #[test]

@@ -8,11 +8,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use swiftql_core::{
-    detect_caps, find_bins, is_video, probe, run_job, thumbnail, Bins, Caps, JobHandle, JobSpec, ProbeInfo,
-    VIDEO_EXTS,
+    detect_caps, find_bins, is_video, probe, run_job, thumbnail, Bins, Caps, JobHandle, JobSpec, ProbeInfo, Stats,
+    StatsSampler, VIDEO_EXTS,
 };
 use tauri::window::{Effect, EffectState, EffectsBuilder};
-use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
@@ -23,6 +23,7 @@ struct AppState {
     caps: Mutex<Option<Caps>>,
     jobs: Mutex<HashMap<u64, JobHandle>>,
     quitting: AtomicBool,
+    stats: Mutex<StatsSampler>,
 }
 
 #[derive(Serialize)]
@@ -265,6 +266,48 @@ fn notify(app: AppHandle, title: String, body: String) {
     }
 }
 
+/// CPU, memory and GPU use of the PC, SwiftQL and its ffmpeg processes (Task Manager style numbers).
+#[tauri::command]
+async fn get_stats(app: AppHandle) -> Result<Stats, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let mut s = state.stats.lock().map_err(|e| e.to_string())?;
+        Ok(s.sample())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Opens (or brings back) the fullscreen live preview window. Async so it can't deadlock on Windows.
+#[tauri::command]
+async fn open_preview(app: AppHandle) -> Result<(), String> {
+    if let Some(w) = app.get_webview_window("preview") {
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+        return Ok(());
+    }
+    WebviewWindowBuilder::new(&app, "preview", WebviewUrl::App("preview.html".into()))
+        .title("SwiftQL preview")
+        .fullscreen(true)
+        .background_color(tauri::window::Color(8, 8, 10, 255))
+        .build()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+/// Latest JPEG frame of a running render with live preview on (empty when there is none yet).
+#[tauri::command]
+fn preview_frame(state: State<'_, AppState>) -> tauri::ipc::Response {
+    let frame = state
+        .jobs
+        .lock()
+        .ok()
+        .and_then(|jobs| jobs.values().find_map(JobHandle::preview_frame))
+        .unwrap_or_default();
+    tauri::ipc::Response::new(frame)
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
@@ -294,6 +337,9 @@ fn main() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            if window.label() != "main" {
+                return;
+            }
             if let WindowEvent::CloseRequested { api, .. } = event {
                 let state = window.state::<AppState>();
                 let busy = state.jobs.lock().map(|j| !j.is_empty()).unwrap_or(false);
@@ -316,7 +362,10 @@ fn main() {
             set_material,
             reveal,
             open_file,
-            notify
+            notify,
+            get_stats,
+            open_preview,
+            preview_frame
         ])
         .run(tauri::generate_context!())
         .expect("error while running SwiftQL");
