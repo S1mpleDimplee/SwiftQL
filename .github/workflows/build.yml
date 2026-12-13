@@ -1,0 +1,58 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test -p swiftql-core
+
+  windows:
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build SwiftQL.exe
+        run: cargo build --release -p swiftql
+
+      - name: Get FFmpeg
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: ./scripts/fetch-ffmpeg.ps1 -Dest pkg/SwiftQL/ffmpeg
+
+      - name: Package
+        shell: pwsh
+        run: |
+          Copy-Item target/release/swiftql.exe pkg/SwiftQL/SwiftQL.exe
+          Copy-Item LICENSE pkg/SwiftQL/LICENSE.txt
+          Copy-Item scripts/README-zip.txt pkg/SwiftQL/README.txt
+          Compress-Archive -Path pkg/SwiftQL -DestinationPath SwiftQL-win-x64.zip
+          Get-Item SwiftQL-win-x64.zip | Format-List Name, Length
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SwiftQL-win-x64
+          path: SwiftQL-win-x64.zip
+
+      - name: Attach to release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: SwiftQL-win-x64.zip
+          generate_release_notes: false

@@ -1,25 +1,32 @@
 # SwiftQL
 
-A fast video converter for Windows that upscales and re-encodes clips at a high bitrate, so TikTok (and similar apps) compress them less.
+A fast local video tool for Windows. Re-encode clips at a high bitrate so TikTok compresses them less, repack them without quality loss, or add smooth motion blur to high-fps gameplay.
 
-- NVIDIA GPU encoding (NVENC, H.264 or HEVC), with automatic CPU fallback
-- Presets: Balanced (1080p, 16 Mbps), TikTok Boost (1440p, 30 Mbps), Max (4K, 60 Mbps)
-- Works with portrait and landscape, fixes washed-out iPhone HDR clips
-- Blue theme with an optional liquid-glass look, plus Windows 11 Mica/Acrylic
+- **Convert**: presets TikTok (1080p, 120 fps, 60 Mbps), Balanced, 1440p boost and Archive (4K). H.264 or HEVC, optional two-pass on CPU, sharpening, iPhone HDR color fix.
+- **Quick copy**: puts the same video and sound into a clean MP4, no re-encoding.
+- **Motion blur**: blends frames of 120/240 fps clips into motion blur (amount, output fps, weighting, optional frame interpolation).
+- NVIDIA GPU encoding (NVENC) with automatic CPU fallback.
+- Windows 11 Mica/Acrylic window and a tooltip on every option.
+
+Suggested workflow: blur first, edit, then export with the TikTok preset.
 
 ## Use it (Windows 10/11, 64-bit)
 1. Download `SwiftQL-win-x64.zip` from the Releases page and extract it.
-2. Open the folder and run `SwiftQL.exe`. If SmartScreen warns, click **More info → Run anyway** (the app is unsigned).
-3. Drop videos in, pick a preset, press **Convert**. Output is saved as `name_swiftql.mp4`.
+2. Run `SwiftQL.exe` (keep the `ffmpeg` folder next to it). If SmartScreen warns, click **More info > Run anyway** (the app is unsigned).
+3. Drop videos in, pick a tab and settings, press the button at the bottom right.
+
+Output is saved next to the original (or a folder you pick) as `name_tiktok.mp4`, `name_blur.mp4`, `name_upload.mp4` and so on.
 
 ## Build from source
+Rust (stable) on Windows, with WebView2 (built into Windows 11).
 ```
-npm install
-# put ffmpeg.exe and ffprobe.exe (BtbN win64 GPL build) into vendor/bin/
-npm start            # run
-node test/encoder-test.js
-npm run package      # Windows build in dist/ (bash required)
+cargo test -p swiftql-core          # encoder argument tests (any OS)
+cargo build --release -p swiftql    # target/release/swiftql.exe
+powershell -File scripts/fetch-ffmpeg.ps1 -Dest target/release/ffmpeg
 ```
+GitHub Actions builds the zip on every push. Pushing a `v*` tag attaches it to that release.
+
+Layout: `swiftql-core/` (ffmpeg probing, argument building, jobs), `src-tauri/` (Tauri v2 app and commands), `ui/` (HTML/CSS/JS front end).
 
 ## Licence
-MIT for SwiftQL code. Releases bundle FFmpeg (GPL).
+MIT for SwiftQL code. Releases bundle FFmpeg (GPL) from BtbN/FFmpeg-Builds.

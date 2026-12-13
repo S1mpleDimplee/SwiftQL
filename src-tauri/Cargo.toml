@@ -1,0 +1,24 @@
+[package]
+name = "swiftql"
+description = "SwiftQL - fast local video converter with motion blur"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+swiftql-core = { path = "../swiftql-core" }
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-notification = "2"
+tauri-plugin-single-instance = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[features]
+# Serve ui/ from inside the exe. Plain `cargo build` needs this (the Tauri CLI normally adds it).
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]

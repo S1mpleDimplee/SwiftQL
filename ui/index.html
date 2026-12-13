@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SwiftQL</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body class="accent-ice booting">
+<header class="titlebar" data-tauri-drag-region>
+  <div class="brand" data-tauri-drag-region>
+    <img src="icon.png" alt="" width="18" height="18" data-tauri-drag-region>
+    <span data-tauri-drag-region>SwiftQL</span>
+  </div>
+  <nav class="tabs" role="tablist" aria-label="Mode">
+    <button role="tab" data-tab="convert" data-tip="Re-encode to a set size, frame rate and bitrate. Use this for TikTok.">Convert</button>
+    <button role="tab" data-tab="quick" data-tip="Repackage the video as an upload-ready MP4 without re-encoding. Takes seconds, no quality loss.">Quick copy</button>
+    <button role="tab" data-tab="blur" data-tip="Blend frames together for smooth motion blur, like Smoothie.">Motion blur</button>
+    <span class="tab-pill" aria-hidden="true"></span>
+  </nav>
+  <div class="win" data-tauri-drag-region>
+    <button class="icon-btn" id="btn-settings" aria-label="App settings" data-tip="App settings: window glass, accent color, notifications."></button>
+    <span class="win-sep"></span>
+    <button class="wc" id="wc-min" aria-label="Minimize"><svg viewBox="0 0 10 10"><path d="M0 5h10" stroke="currentColor"/></svg></button>
+    <button class="wc" id="wc-max" aria-label="Maximize"><svg viewBox="0 0 10 10"><rect x=".5" y=".5" width="9" height="9" rx="1.5" fill="none" stroke="currentColor"/></svg></button>
+    <button class="wc close" id="wc-close" aria-label="Close"><svg viewBox="0 0 10 10"><path d="M0 0l10 10M10 0L0 10" stroke="currentColor"/></svg></button>
+  </div>
+</header>
+
+<main class="body">
+  <section class="work" aria-label="Videos">
+    <div class="drop" id="drop" tabindex="0" role="button" aria-label="Add videos">
+      <div class="drop-art" aria-hidden="true">
+        <svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="14" width="48" height="36" rx="7"/><path d="M27 25.5v13l11-6.5z" fill="currentColor" stroke="none"/></svg>
+      </div>
+      <p class="drop-title">Drop videos here</p>
+      <p class="drop-sub">or <span class="link">browse your files</span>. MP4, MOV, MKV and more.</p>
+    </div>
+    <div class="queue-head" id="queue-head" hidden>
+      <span id="queue-count"></span>
+      <div class="queue-actions">
+        <button class="ghost" id="btn-add">Add videos</button>
+        <button class="ghost" id="btn-clear" data-tip="Remove finished and failed videos from the list. Your files stay where they are.">Clear finished</button>
+      </div>
+    </div>
+    <ul class="queue" id="queue" aria-live="polite"></ul>
+  </section>
+
+  <aside class="panel" id="panel" aria-label="Options">
+    <!-- CONVERT -->
+    <div class="pane" data-pane="convert">
+      <h2>Convert</h2>
+      <div class="presets" id="presets" role="radiogroup" aria-label="Preset"></div>
+      <p class="hint" id="preset-hint"></p>
+
+      <div class="group">
+        <label class="row" data-tip="The short side of the video in pixels. 1080 means 1080x1920 for a vertical clip. Higher than the source upscales it.">
+          <span class="lbl">Resolution</span>
+          <select id="c-res">
+            <option value="0">Same as source</option>
+            <option value="720">720p</option>
+            <option value="1080">1080p</option>
+            <option value="1440">1440p</option>
+            <option value="2160">4K</option>
+          </select>
+        </label>
+        <label class="row" data-tip="Frames per second. TikTok shows up to 120 fps on phones that support it. A higher number than the source does not add real frames.">
+          <span class="lbl">Frame rate</span>
+          <select id="c-fps">
+            <option value="0">Same as source</option>
+            <option value="30">30 fps</option>
+            <option value="60">60 fps</option>
+            <option value="120">120 fps</option>
+          </select>
+        </label>
+        <div class="row stack" data-tip="How much data per second the video gets. More means sharper detail after TikTok re-compresses it, and bigger files.">
+          <div class="row-top"><span class="lbl">Bitrate</span><output id="c-bitrate-out"></output></div>
+          <input type="range" class="glass-range" id="c-bitrate" min="4" max="100" step="1" aria-label="Bitrate in Mbps">
+        </div>
+        <label class="row" data-tip="Sound quality. 320 kbps is the best AAC offers; TikTok will lower it anyway, so start high.">
+          <span class="lbl">Audio</span>
+          <select id="c-audio">
+            <option value="128">128 kbps</option>
+            <option value="192">192 kbps</option>
+            <option value="256">256 kbps</option>
+            <option value="320">320 kbps</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="group">
+        <div class="row" data-tip="H.264 plays everywhere and is what TikTok prefers. HEVC makes smaller files at the same quality but older devices can struggle.">
+          <span class="lbl">Codec</span>
+          <div class="seg" id="c-codec"><button data-v="h264">H.264</button><button data-v="hevc">HEVC</button></div>
+        </div>
+        <div class="row" data-tip="GPU uses your NVIDIA card and is many times faster. CPU is slower but always works. Automatic picks the GPU when it can.">
+          <span class="lbl">Encoder</span>
+          <div class="seg" id="c-encoder"><button data-v="auto">Auto</button><button data-v="gpu">GPU</button><button data-v="cpu">CPU</button></div>
+        </div>
+        <div class="row" data-tip="iPhone and some Android videos are recorded in HDR. Converted normally they look grey and washed out. This turns them into normal colors.">
+          <span class="lbl">Fix iPhone colors<small>For HDR clips that look grey or faded</small></span>
+          <label class="switch"><input type="checkbox" id="c-hdr"><span></span></label>
+        </div>
+        <div class="row" data-tip="Adds a light sharpening pass, so edges stay crisp after TikTok compresses the video.">
+          <span class="lbl">Sharpen</span>
+          <label class="switch"><input type="checkbox" id="c-sharpen"><span></span></label>
+        </div>
+        <div class="row" data-tip="CPU only. Encodes twice to spread the bitrate where it matters most. Better quality, takes about twice as long.">
+          <span class="lbl">Two passes<small id="c-twopass-note">Better quality on CPU, twice as slow</small></span>
+          <label class="switch"><input type="checkbox" id="c-twopass"><span></span></label>
+        </div>
+        <label class="row" data-tip="Added to the file name, so clip.mov becomes clip_tiktok.mp4. The original is never touched.">
+          <span class="lbl">Name ending</span>
+          <input type="text" id="c-suffix" spellcheck="false" maxlength="32" placeholder="swiftql">
+        </label>
+      </div>
+    </div>
+
+    <!-- QUICK -->
+    <div class="pane" data-pane="quick">
+      <h2>Quick copy</h2>
+      <p class="lead">Puts the same video and sound into a clean MP4 that uploads without problems. Nothing is re-encoded, so it finishes in seconds and looks exactly like the original.</p>
+      <p class="hint">Works for H.264, HEVC, AV1 and VP9 videos. If a file can't be copied, use Convert.</p>
+      <div class="group">
+        <label class="row" data-tip="Added to the file name, so clip.mov becomes clip_upload.mp4. The original is never touched.">
+          <span class="lbl">Name ending</span>
+          <input type="text" id="q-suffix" spellcheck="false" maxlength="32" placeholder="upload">
+        </label>
+      </div>
+    </div>
+
+    <!-- BLUR -->
+    <div class="pane" data-pane="blur">
+      <h2>Motion blur</h2>
+      <div class="blend-viz" aria-hidden="true"><div class="frames" id="b-viz"></div></div>
+      <p class="hint" id="b-readout"></p>
+
+      <div class="group">
+        <div class="row stack opt" data-tip="0% is no blur. 100% blends every frame between two output frames, like a fully open shutter.">
+          <div class="row-top"><span class="lbl">Blur amount</span><output id="b-amount-out"></output></div>
+          <input type="range" class="glass-range" id="b-amount" min="0" max="1" step="0.05" aria-label="Blur amount">
+          <p class="explain">How long the virtual shutter stays open. Higher is a longer smear.</p>
+        </div>
+        <div class="row stack opt" data-tip="The frame rate of the finished video. A 240 fps clip blurred to 60 fps blends 4 frames into each one.">
+          <div class="row-top"><span class="lbl">Output frame rate</span></div>
+          <div class="seg wide" id="b-fps"><button data-v="30">30</button><button data-v="60">60</button><button data-v="120">120</button></div>
+          <p class="explain">Lower output fps means more frames blended into each one.</p>
+        </div>
+        <div class="row stack opt" data-tip="Equal mixes all blended frames the same. Gaussian fades the outer ones, which looks most natural. Pyramid is in between.">
+          <div class="row-top"><span class="lbl">Weighting</span></div>
+          <div class="seg wide" id="b-weighting"><button data-v="equal">Equal</button><button data-v="gaussian">Gaussian</button><button data-v="pyramid">Pyramid</button></div>
+          <p class="explain">How the frames are mixed. Gaussian gives the softest trails.</p>
+        </div>
+        <div class="row stack opt" data-tip="Creates in-between frames first, so low fps footage blurs into a smooth streak instead of visible copies. Much slower, and can warp fast edges.">
+          <div class="row-top"><span class="lbl">Make extra frames first</span></div>
+          <div class="seg wide" id="b-interp"><button data-v="0">Off</button><button data-v="240">240</button><button data-v="480">480</button><button data-v="960">960</button></div>
+          <p class="explain">Fixes ghosting on 60 fps clips. Slow; leave off for 240 fps footage.</p>
+        </div>
+      </div>
+
+      <div class="group">
+        <label class="row" data-tip="Keep the source size, or scale while blurring. You can still export for TikTok later in Convert.">
+          <span class="lbl">Resolution</span>
+          <select id="b-res">
+            <option value="0">Same as source</option>
+            <option value="720">720p</option>
+            <option value="1080">1080p</option>
+            <option value="1440">1440p</option>
+            <option value="2160">4K</option>
+          </select>
+        </label>
+        <div class="row" data-tip="High is visually lossless and a good file for editing. Max keeps even more detail and makes bigger files.">
+          <span class="lbl">Quality</span>
+          <div class="seg" id="b-quality"><button data-v="high">High</button><button data-v="max">Max</button></div>
+        </div>
+        <div class="row" data-tip="GPU uses your NVIDIA card and is many times faster. CPU is slower but always works. Automatic picks the GPU when it can.">
+          <span class="lbl">Encoder</span>
+          <div class="seg" id="b-encoder"><button data-v="auto">Auto</button><button data-v="gpu">GPU</button><button data-v="cpu">CPU</button></div>
+        </div>
+        <div class="row" data-tip="H.264 opens in every editor. HEVC makes smaller files but some editors play it back slower.">
+          <span class="lbl">Codec</span>
+          <div class="seg" id="b-codec"><button data-v="h264">H.264</button><button data-v="hevc">HEVC</button></div>
+        </div>
+        <div class="row" data-tip="iPhone and some Android videos are recorded in HDR. Processed normally they look grey and washed out. This turns them into normal colors.">
+          <span class="lbl">Fix iPhone colors<small>For HDR clips that look grey or faded</small></span>
+          <label class="switch"><input type="checkbox" id="b-hdr"><span></span></label>
+        </div>
+        <label class="row" data-tip="Added to the file name, so clip.mp4 becomes clip_blur.mp4. The original is never touched.">
+          <span class="lbl">Name ending</span>
+          <input type="text" id="b-suffix" spellcheck="false" maxlength="32" placeholder="blur">
+        </label>
+      </div>
+    </div>
+  </aside>
+</main>
+
+<footer class="bar">
+  <button class="dest" id="dest" data-tip="Where finished videos are saved. Click to choose a folder.">
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><path d="M1.5 4.5a1 1 0 0 1 1-1h3.2l1.5 1.7h6.3a1 1 0 0 1 1 1v6.3a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1z"/></svg>
+    <span id="dest-label"></span>
+  </button>
+  <button class="link-btn" id="dest-reset" hidden data-tip="Save each video next to its original again.">Reset</button>
+  <div class="status" id="status"></div>
+  <button class="primary" id="btn-start" disabled><span id="btn-start-label">Start</span></button>
+</footer>
+
+<div class="tip" id="tip" role="tooltip"></div>
+
+<dialog id="dlg-settings" class="sheet">
+  <h3>App settings</h3>
+  <div class="row" data-tip="The see-through look of the window. Mica tints with your wallpaper, Acrylic is a frosted blur. Off uses a solid dark color.">
+    <span class="lbl">Window glass</span>
+    <div class="seg" id="s-material"><button data-v="mica">Mica</button><button data-v="acrylic">Acrylic</button><button data-v="tabbed">Tabbed</button><button data-v="off">Off</button></div>
+  </div>
+  <p class="hint" id="s-material-note"></p>
+  <div class="row" data-tip="The color of buttons, sliders and progress bars.">
+    <span class="lbl">Accent</span>
+    <div class="swatches" id="s-accent" role="radiogroup" aria-label="Accent color"></div>
+  </div>
+  <div class="row" data-tip="Shows a Windows notification when a video finishes while SwiftQL is in the background.">
+    <span class="lbl">Notify when done</span>
+    <label class="switch"><input type="checkbox" id="s-notify"><span></span></label>
+  </div>
+  <dl class="about" id="about"></dl>
+  <div class="actions"><button class="primary" value="close" formmethod="dialog" id="s-close">Done</button></div>
+</dialog>
+
+<dialog id="dlg-log" class="sheet wide">
+  <h3 id="log-title">What went wrong</h3>
+  <p class="lead" id="log-msg"></p>
+  <pre id="log-text"></pre>
+  <div class="actions">
+    <button class="ghost" id="log-copy">Copy log</button>
+    <button class="primary" id="log-close">Close</button>
+  </div>
+</dialog>
+
+<dialog id="dlg-quit" class="sheet">
+  <h3>A video is still converting</h3>
+  <p class="lead">Quitting stops it and the unfinished file is deleted.</p>
+  <div class="actions">
+    <button class="ghost" id="quit-yes">Quit and cancel</button>
+    <button class="primary" id="quit-no">Keep converting</button>
+  </div>
+</dialog>
+
+<dialog id="dlg-noff" class="sheet">
+  <h3>FFmpeg is missing</h3>
+  <p class="lead">SwiftQL needs the ffmpeg folder that came in the zip. Keep it next to SwiftQL.exe, then restart the app.</p>
+  <div class="actions"><button class="primary" id="noff-close">Close</button></div>
+</dialog>
+
+<script src="app.js"></script>
+</body>
+</html>
