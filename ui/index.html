@@ -252,7 +252,8 @@
     <span class="lbl">Window glass</span>
     <div class="seg" id="s-material"><button data-v="acrylic">Acrylic</button><button data-v="off">Off</button></div>
   </div>
-  <p class="hint" id="s-material-note"></p>
+  <p class="hint two" id="s-material-note"></p>
+  <div class="sheet-busy" aria-live="polite"><span class="spin" aria-hidden="true"></span><span id="s-busy-text">Applying</span></div>
   <div class="picker">
     <div class="pk-head">
       <span class="lbl">Accent color</span>
@@ -266,7 +267,7 @@
       <div class="swatches" id="s-accent" aria-label="Quick picks"></div>
     </div>
   </div>
-  <div class="row" data-tip="Shows a Windows notification when a video finishes while SwiftQL is in the background.">
+  <div class="row" data-tip="Pops up a Windows notification when a convert, quick copy or motion blur render is finished, so you can do other things while you wait.">
     <span class="lbl">Notify when done</span>
     <label class="switch"><input type="checkbox" id="s-notify"><span></span></label>
   </div>

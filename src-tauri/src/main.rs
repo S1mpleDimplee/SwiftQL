@@ -287,7 +287,7 @@ fn main() {
                     .and_then(|p| std::fs::read_to_string(p).ok())
                     .and_then(|s| serde_json::from_str::<Value>(&s).ok())
                     .and_then(|v| v["material"].as_str().map(String::from))
-                    .unwrap_or_else(|| "acrylic".into());
+                    .unwrap_or_else(|| "off".into());
                 apply_material(&w, &material);
                 let _ = w.show();
             }

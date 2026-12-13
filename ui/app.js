@@ -17,14 +17,15 @@ const h = (tag, cls, text) => {
 /* ---------------- settings ---------------- */
 
 const DEFAULTS = {
-  material: 'acrylic',
+  material: 'off',
   accent: '#6cb8ff',
   destDir: null,
   notify: true,
   tab: 'convert',
+  defaultsV: 0,
   convert: {
     preset: 'tiktok', shortSide: 1080, fps: 120, bitrateKbps: 60000, audioKbps: 320,
-    codec: 'h264', encoder: 'auto', hdrFix: true, sharpen: false, twoPass: false, suffix: '',
+    codec: 'h264', encoder: 'auto', hdrFix: false, sharpen: false, twoPass: false, suffix: '',
   },
   quick: { suffix: '' },
   history: { convert: [], quick: [], blur: [] },
@@ -32,7 +33,7 @@ const DEFAULTS = {
   activeProfile: { convert: '', blur: '' },
   blur: {
     blurAmount: 0.8, blurFps: 60, weighting: 'gaussian', interpolateFps: 0, quality: 'high',
-    shortSide: 0, hdrFix: true, encoder: 'auto', codec: 'h264', suffix: '',
+    shortSide: 0, hdrFix: false, encoder: 'auto', codec: 'h264', suffix: '',
     deduplicate: false, timescale: 1, brightness: 0, contrast: 1, saturation: 1,
   },
 };
@@ -57,9 +58,10 @@ const ACCENTS = [
   { id: 'mint', color: '#5ee0b5', name: 'Mint' },
 ];
 
+const DEFAULTS_V = 2;
 const MATERIAL_NOTES = {
   acrylic: 'Frosted blur of what is behind the window. Can feel slower on older PCs.',
-  off: 'Solid dark background, flat panels.',
+  off: 'Solid dark background with flat panels. The fastest option.',
 };
 
 let S = structuredClone(DEFAULTS);
@@ -1093,12 +1095,25 @@ function bindPicker() {
   $('#pk-reset').addEventListener('click', () => setAccent(DEFAULT_ACCENT));
 }
 
+let materialBusy = false;
 async function setMaterial(m, apply = true) {
   if (!MATERIAL_NOTES[m]) m = 'acrylic'; // old settings: liquid/mica/tabbed
+  if (materialBusy) { segSet('s-material', S.material); return; }
   S.material = m;
   segSet('s-material', m);
   let ok = m !== 'off';
-  if (apply) ok = await invoke('set_material', { material: m }).catch(() => false);
+  if (apply) {
+    // Windows redraws the whole window when the glass changes, so cover it with a loading card.
+    materialBusy = true;
+    const dlg = $('#dlg-settings');
+    dlg.classList.add('busy');
+    $('#s-busy-text').textContent = m === 'off' ? 'Turning window glass off' : 'Turning on acrylic glass';
+    const wait = new Promise((r) => setTimeout(r, 650));
+    ok = await invoke('set_material', { material: m }).catch(() => false);
+    await wait;
+    dlg.classList.remove('busy');
+    materialBusy = false;
+  }
   document.body.classList.toggle('solid', !ok);
   $('#s-material-note').textContent = m === 'acrylic' && !ok
     ? 'Acrylic is not available on this version of Windows, so a solid background is used.'
@@ -1204,12 +1219,26 @@ function wire() {
   $('#h-close').addEventListener('click', () => $('#dlg-history').close());
   $('#h-clear').addEventListener('click', () => { S.history[histTab] = []; save(); renderHistory(); });
 
-  // Click on the dimmed backdrop closes a sheet (not the quit question).
+  // A click on the dimmed backdrop closes a sheet (not the quit question). Clicks inside the
+  // sheet's box, padding included, never do, and neither does a drag that started inside it.
   for (const d of $$('dialog.sheet')) {
+    if (d.id === 'dlg-quit') continue;
+    const outside = (e) => {
+      const r = d.getBoundingClientRect();
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    };
+    let downOutside = false;
+    d.addEventListener('pointerdown', (e) => { downOutside = e.target === d && outside(e); });
     d.addEventListener('click', (e) => {
-      if (e.target === d && d.id !== 'dlg-quit') d.close();
+      if (downOutside && e.target === d && outside(e) && !d.classList.contains('busy')) d.close();
+      downOutside = false;
     });
   }
+
+  // No browser right-click menu (Back, Reload, Inspect...). Text fields keep copy and paste.
+  addEventListener('contextmenu', (e) => {
+    if (!e.target.closest('input[type="text"], textarea, pre')) e.preventDefault();
+  });
 
   // Keep the window from navigating to a file dropped outside the drop zone.
   addEventListener('dragover', (e) => e.preventDefault());
@@ -1392,6 +1421,16 @@ async function boot() {
   if (Array.isArray(init.videoExts) && init.videoExts.length) videoExts = init.videoExts.map((x) => x.toLowerCase());
   hasFfmpeg = init.ffmpeg !== false;
   merge(S, init.settings); // in place: the control handlers hold references into S
+  // One-time switch to the new defaults: no window glass, no iPhone color fix, TikTok preset.
+  const migrated = (S.defaultsV || 0) < DEFAULTS_V;
+  if (migrated) {
+    S.material = 'off';
+    S.convert.hdrFix = false;
+    S.blur.hdrFix = false;
+    const tt = PRESETS.find((p) => p.id === 'tiktok');
+    if (tt) Object.assign(S.convert, tt.v, { preset: 'tiktok' });
+    S.defaultsV = DEFAULTS_V;
+  }
   if (!['convert', 'quick', 'blur'].includes(S.tab)) S.tab = 'convert';
   for (const k of ['convert', 'quick', 'blur']) {
     const l = S.history[k];
@@ -1418,7 +1457,7 @@ async function boot() {
   $('#s-notify').checked = S.notify;
   const oldAccent = ACCENTS.find((a) => a.id === S.accent);
   setAccent(oldAccent ? oldAccent.color : S.accent);
-  setMaterial(S.material, false); // the backend already applied it at startup
+  setMaterial(S.material, migrated); // the backend already applied the saved one at startup
   renderAbout(init);
   updateDest();
   updateQueue();

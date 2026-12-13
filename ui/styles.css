@@ -280,6 +280,7 @@ input[type="text"] {
 }
 input[type="text"]:focus { box-shadow: inset 0 0 0 1px var(--stroke), inset 0 -2px 0 var(--accent); }
 input[type="text"]:hover { background-color: var(--surface-hi); }
+input::placeholder { color: #aab3bf; opacity: .8; }
 
 /* glass dropdown (replaces <select>, see glassSelect in app.js) */
 .dd {
@@ -586,6 +587,24 @@ dialog.sheet {
   box-shadow: 0 0 0 1px rgba(255, 255, 255, .1), 0 24px 60px rgba(0, 0, 0, .55);
 }
 dialog.sheet.wide { width: 640px; }
+.hint.two { min-height: 36px; } /* room for two lines, so switching notes never resizes the sheet */
+.sheet-busy {
+  position: absolute; inset: 0; z-index: 5;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
+  border-radius: inherit;
+  background: rgba(38, 42, 49, .94);
+  color: var(--text); font-size: 13.5px;
+  opacity: 0; pointer-events: none;
+  transition: opacity 140ms var(--ease);
+}
+dialog.sheet.busy .sheet-busy { opacity: 1; pointer-events: auto; }
+.spin {
+  width: 26px; height: 26px; border-radius: 50%;
+  border: 3px solid rgba(255, 255, 255, .14); border-top-color: var(--accent);
+  animation: spin 800ms linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spin { animation-duration: 2400ms; } }
 dialog[open] { animation: dlg-in 240ms var(--spring); }
 @keyframes dlg-in { from { opacity: 0; transform: scale(.96); } }
 dialog::backdrop { background: rgba(0, 0, 0, .45); }
