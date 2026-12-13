@@ -576,9 +576,10 @@ pre {
 .about dd { margin: 0; user-select: text; }
 
 /* ---------- liquid glass ----------
-   After MasterKPG/rust-glass (a wgpu shader, which can't run inside a WebView): the window paints its own
-   soft backdrop and every panel is a lens over it: blur + saturation, a bright rim, a specular top edge,
-   a lit bevel in the corner and a faint chromatic fringe left/right. */
+   After MasterKPG/rust-glass. glass.js runs a WebGL2 port of its shader on a canvas behind the page and
+   adds body.gl; the rules below are the CSS fallback for when WebGL2 isn't available: the window paints
+   its own soft backdrop and every panel is a lens over it (blur + saturation, a bright rim, a specular
+   top edge, a lit bevel in the corner and a faint chromatic fringe left/right). */
 body.liquid {
   background: #14161b;
   --glass-fill:
@@ -642,6 +643,20 @@ body.liquid dialog.sheet {
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .12), inset 0 1px 0 rgba(255, 255, 255, .22), 0 28px 70px rgba(0, 0, 0, .55);
 }
 body.liquid dialog::backdrop { background: rgba(8, 9, 12, .4); backdrop-filter: blur(4px); }
+
+/* GPU glass (glass.js): the canvas draws the backdrop and the panels, CSS only keeps the content. */
+.glass-canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: -1; pointer-events: none; display: block; }
+body.liquid.gl { background: #14161b; }
+body.liquid.gl::before { display: none; }
+body.liquid.gl :is(.group, .item, .preset, .dest, .drop),
+body.liquid.gl :is(.group, .item, .preset, .dest, .drop):hover,
+body.liquid.gl .preset.on, body.liquid.gl .item.running {
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+body.liquid.gl .drop { border-color: rgba(255, 255, 255, .14); }
+body.liquid.gl .bar { backdrop-filter: none; } /* a blur here would smear the GPU glass under it */
 
 /* ---------- small windows ---------- */
 @media (max-width: 860px) {
