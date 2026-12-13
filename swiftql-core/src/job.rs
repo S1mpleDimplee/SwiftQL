@@ -1,4 +1,4 @@
-use crate::args::{build_args, JobKind, JobSpec, Plan};
+use crate::args::{blur_timescale, build_args, JobKind, JobSpec, Plan};
 use crate::bins::{command, Bins, Caps};
 use crate::probe::ProbeInfo;
 use serde::Serialize;
@@ -246,7 +246,7 @@ fn attempt(
         let n = passes.len() as u32;
         let started = Instant::now();
         for (i, args) in passes.iter().enumerate() {
-            let ctx = PassCtx { pass: i as u32 + 1, passes: n, duration: info.duration, started, encoder };
+            let ctx = PassCtx { pass: i as u32 + 1, passes: n, duration: info.duration / blur_timescale(spec), started, encoder };
             run_pass(bins, args, handle, &ctx, on_progress)?;
         }
         Ok(())

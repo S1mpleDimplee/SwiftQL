@@ -80,6 +80,16 @@ pub struct JobSpec {
     pub weighting: Weighting,
     /// Make in-between frames first (0 = off). Very slow, only for low fps clips.
     pub interpolate_fps: u32,
+    /// Drop repeated frames before interpolating (game captures that stutter).
+    pub deduplicate: bool,
+    /// Playback speed of the result: 0.5 = half speed, 2 = double. Blur only.
+    pub timescale: f64,
+    /// Color tweaks on the finished frames. -1..1, 0 = unchanged.
+    pub brightness: f64,
+    /// 0..2, 1 = unchanged.
+    pub contrast: f64,
+    /// 0..3, 1 = unchanged.
+    pub saturation: f64,
     pub quality: Quality,
     /// Added to the file name: clip_tiktok.mp4
     pub suffix: String,
@@ -104,6 +114,11 @@ impl Default for JobSpec {
             blur_fps: 60,
             weighting: Weighting::Gaussian,
             interpolate_fps: 0,
+            deduplicate: false,
+            timescale: 1.0,
+            brightness: 0.0,
+            contrast: 1.0,
+            saturation: 1.0,
             quality: Quality::High,
             suffix: "swiftql".into(),
         }
@@ -189,13 +204,51 @@ fn s<T: ToString>(v: T) -> String {
     v.to_string()
 }
 
-/// The fps the blend starts from (after optional interpolation).
+/// Playback speed for a job (1.0 unless it is a blur with a timescale set).
+pub fn blur_timescale(spec: &JobSpec) -> f64 {
+    if spec.kind != JobKind::Blur || !spec.timescale.is_finite() || spec.timescale <= 0.0 {
+        return 1.0;
+    }
+    (spec.timescale.clamp(0.1, 4.0) * 100.0).round() / 100.0
+}
+
+/// The fps the blend starts from (after timescale and optional interpolation).
 pub fn blur_base_fps(spec: &JobSpec, info: &ProbeInfo, caps: &Caps) -> f64 {
-    if spec.interpolate_fps > 0 && caps.minterpolate && f64::from(spec.interpolate_fps) > info.fps + 0.5 {
+    let src = info.fps * blur_timescale(spec);
+    if spec.interpolate_fps > 0 && caps.minterpolate && f64::from(spec.interpolate_fps) > src + 0.5 {
         f64::from(spec.interpolate_fps)
     } else {
-        info.fps
+        src
     }
+}
+
+/// ffmpeg's atempo only takes 0.5..2, so bigger changes are chained.
+pub fn atempo_chain(t: f64) -> String {
+    let mut t = t;
+    let mut parts = Vec::new();
+    while t < 0.5 {
+        parts.push("atempo=0.5".to_string());
+        t /= 0.5;
+    }
+    while t > 2.0 {
+        parts.push("atempo=2".to_string());
+        t /= 2.0;
+    }
+    if (t - 1.0).abs() > 1e-6 || parts.is_empty() {
+        parts.push(format!("atempo={}", (t * 10_000.0).round() / 10_000.0));
+    }
+    parts.join(",")
+}
+
+fn color_filter(spec: &JobSpec) -> Option<String> {
+    let fin = |v: f64, d: f64| if v.is_finite() { v } else { d };
+    let b = fin(spec.brightness, 0.0).clamp(-1.0, 1.0);
+    let c = fin(spec.contrast, 1.0).clamp(0.0, 2.0);
+    let s = fin(spec.saturation, 1.0).clamp(0.0, 3.0);
+    if b.abs() < 0.0005 && (c - 1.0).abs() < 0.0005 && (s - 1.0).abs() < 0.0005 {
+        return None;
+    }
+    Some(format!("eq=brightness={b:.3}:contrast={c:.3}:saturation={s:.3}"))
 }
 
 fn video_filters(spec: &JobSpec, info: &ProbeInfo, caps: &Caps) -> (Vec<String>, bool) {
@@ -210,8 +263,17 @@ fn video_filters(spec: &JobSpec, info: &ProbeInfo, caps: &Caps) -> (Vec<String>,
     }
     match spec.kind {
         JobKind::Blur => {
+            let ts = blur_timescale(spec);
+            let src = info.fps * ts;
             let base = blur_base_fps(spec, info, caps);
-            if base > info.fps + 0.5 {
+            let interp = base > src + 0.5;
+            if interp && spec.deduplicate {
+                f.push("mpdecimate".into());
+            }
+            if (ts - 1.0).abs() > 1e-6 {
+                f.push(format!("setpts=PTS/{ts}"));
+            }
+            if interp {
                 f.push(format!(
                     "minterpolate=fps={}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1",
                     spec.interpolate_fps
@@ -227,6 +289,9 @@ fn video_filters(spec: &JobSpec, info: &ProbeInfo, caps: &Caps) -> (Vec<String>,
                 f.push(format!("tmix=frames={n}:weights='{}'", w.join(" ")));
             }
             f.push(format!("fps={out}"));
+            if let Some(eq) = color_filter(spec) {
+                f.push(eq);
+            }
         }
         _ => {
             if spec.fps > 0 && (info.fps - f64::from(spec.fps)).abs() > 0.01 {
@@ -352,12 +417,17 @@ pub fn build_args(
     }
 
     let audio_kbps = if spec.kind == JobKind::Blur { 320 } else { spec.audio_kbps.clamp(64, 512) };
+    let ts = blur_timescale(spec);
     let full = |extra: &[String]| {
         let mut a = Vec::new();
         head(&mut a);
         a.extend(v.iter().cloned());
         a.extend(extra.iter().cloned());
         if has_audio {
+            if (ts - 1.0).abs() > 1e-6 {
+                a.push(s("-af"));
+                a.push(atempo_chain(ts));
+            }
             a.extend(["-c:a", "aac", "-b:a"].map(s));
             a.push(format!("{audio_kbps}k"));
             a.extend(["-ar", "48000"].map(s));
@@ -476,6 +546,47 @@ mod tests {
         assert!(j.contains("fps=60,format=yuv420p"), "{j}");
         assert!(j.contains("-cq 18 -b:v 0"), "{j}");
         assert!(j.contains("-g 120"), "{j}");
+    }
+
+    #[test]
+    fn blur_advanced() {
+        let spec = JobSpec {
+            input: "in.mov".into(),
+            kind: JobKind::Blur,
+            short_side: 0,
+            interpolate_fps: 480,
+            deduplicate: true,
+            timescale: 0.5,
+            brightness: 0.1,
+            ..Default::default()
+        };
+        let a = build_args(&spec, &info(), &caps(), "h264_nvenc", Path::new("o.mp4"), Path::new("p")).unwrap();
+        let j = a[0].join(" ");
+        assert!(j.contains("mpdecimate,setpts=PTS/0.5,minterpolate=fps=480"), "{j}");
+        assert!(j.contains("fps=60,eq=brightness=0.100:contrast=1.000:saturation=1.000,format=yuv420p"), "{j}");
+        assert!(j.contains("-af atempo=0.5 -c:a aac"), "{j}");
+        // 120 fps at half speed is 60 fps worth of motion, 480 / 60 = 8 frames at 100%... 0.8 here.
+        assert!(j.contains("tmix=frames=6:"), "{j}");
+    }
+
+    #[test]
+    fn blur_dedupe_needs_interp() {
+        let spec = JobSpec { input: "in.mov".into(), kind: JobKind::Blur, deduplicate: true, ..Default::default() };
+        let a = build_args(&spec, &info(), &caps(), "h264_nvenc", Path::new("o.mp4"), Path::new("p")).unwrap();
+        let j = a[0].join(" ");
+        assert!(!j.contains("mpdecimate"), "{j}");
+        assert!(!j.contains("setpts"), "{j}");
+        assert!(!j.contains("-af"), "{j}");
+        assert!(!j.contains("eq="), "{j}");
+    }
+
+    #[test]
+    fn atempo_chains() {
+        assert_eq!(atempo_chain(0.25), "atempo=0.5,atempo=0.5");
+        assert_eq!(atempo_chain(1.5), "atempo=1.5");
+        assert_eq!(atempo_chain(4.0), "atempo=2,atempo=2");
+        assert_eq!(blur_timescale(&JobSpec { timescale: 0.5, ..Default::default() }), 1.0);
+        assert_eq!(blur_timescale(&JobSpec { kind: JobKind::Blur, timescale: f64::NAN, ..Default::default() }), 1.0);
     }
 
     #[test]

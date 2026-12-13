@@ -232,22 +232,13 @@ fn quit_app(app: AppHandle, state: State<'_, AppState>) {
 }
 
 fn apply_material(win: &WebviewWindow, material: &str) -> bool {
-    match material {
-        // Native Windows Acrylic behind the glass panels.
-        "acrylic" => win
-            .set_effects(Some(EffectsBuilder::new().effect(Effect::Acrylic).state(EffectState::Active).build()))
-            .is_ok(),
-        // Solid background.
-        "off" => {
-            let _ = win.set_effects(None);
-            false
-        }
-        // Liquid glass (default, also replaces the old mica/tabbed): the UI paints its own backdrop.
-        _ => {
-            let _ = win.set_effects(None);
-            true
-        }
+    if material == "off" {
+        let _ = win.set_effects(None);
+        return false;
     }
+    // Native Windows Acrylic behind the glass panels (default; old liquid/mica/tabbed settings land here too).
+    win.set_effects(Some(EffectsBuilder::new().effect(Effect::Acrylic).state(EffectState::Active).build()))
+        .is_ok()
 }
 
 /// Returns false for "off" or when Acrylic isn't available, so the UI falls back to its own background.
@@ -296,7 +287,7 @@ fn main() {
                     .and_then(|p| std::fs::read_to_string(p).ok())
                     .and_then(|s| serde_json::from_str::<Value>(&s).ok())
                     .and_then(|v| v["material"].as_str().map(String::from))
-                    .unwrap_or_else(|| "liquid".into());
+                    .unwrap_or_else(|| "acrylic".into());
                 apply_material(&w, &material);
                 let _ = w.show();
             }

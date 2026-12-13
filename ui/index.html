@@ -6,7 +6,7 @@
 <title>SwiftQL</title>
 <link rel="stylesheet" href="styles.css">
 </head>
-<body class="accent-ice booting">
+<body class="booting">
 <header class="titlebar" data-tauri-drag-region>
   <div class="brand" data-tauri-drag-region>
     <img src="icon.png" alt="" width="18" height="18" data-tauri-drag-region>
@@ -19,6 +19,7 @@
     <span class="tab-pill" aria-hidden="true"></span>
   </nav>
   <div class="win" data-tauri-drag-region>
+    <button class="icon-btn" id="btn-history" aria-label="History" data-tip="Videos you finished, per tab."><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="7"/><path d="M10 6v4l2.6 1.6"/></svg></button>
     <button class="icon-btn" id="btn-settings" aria-label="App settings" data-tip="App settings: window glass, accent color, notifications."></button>
     <span class="win-sep"></span>
     <button class="wc" id="wc-min" aria-label="Minimize"><svg viewBox="0 0 10 10"><path d="M0 5h10" stroke="currentColor"/></svg></button>
@@ -50,6 +51,10 @@
     <!-- CONVERT -->
     <div class="pane" data-pane="convert">
       <h2>Convert</h2>
+      <div class="pf-bar">
+        <button type="button" class="dd pf-dd" id="pf-convert" aria-haspopup="listbox" aria-expanded="false" aria-label="Convert profile" data-tip="Your saved Convert setups. Pick one to load all its settings."><span class="dd-val"></span></button>
+        <button type="button" class="pf-save" id="pf-convert-save" data-tip="Keep the settings below under a name.">Save profile</button>
+      </div>
       <div class="presets" id="presets" role="radiogroup" aria-label="Preset"></div>
       <p class="hint" id="preset-hint"></p>
 
@@ -132,6 +137,10 @@
     <!-- BLUR -->
     <div class="pane" data-pane="blur">
       <h2>Motion blur</h2>
+      <div class="pf-bar">
+        <button type="button" class="dd pf-dd" id="pf-blur" aria-haspopup="listbox" aria-expanded="false" aria-label="Motion blur profile" data-tip="Your saved Motion blur setups. Pick one to load all its settings."><span class="dd-val"></span></button>
+        <button type="button" class="pf-save" id="pf-blur-save" data-tip="Keep the settings below under a name.">Save profile</button>
+      </div>
       <div class="blend-viz" aria-hidden="true"><div class="frames" id="b-viz"></div></div>
       <p class="hint" id="b-readout"></p>
 
@@ -142,21 +151,52 @@
           <p class="explain">How long the virtual shutter stays open. Higher is a longer smear.</p>
         </div>
         <div class="row stack opt" data-tip="The frame rate of the finished video. A 240 fps clip blurred to 60 fps blends 4 frames into each one.">
-          <div class="row-top"><span class="lbl">Output frame rate</span></div>
+          <div class="row-top"><span class="lbl">Blur output fps</span></div>
           <div class="seg wide" id="b-fps"><button data-v="30">30</button><button data-v="60">60</button><button data-v="120">120</button></div>
           <p class="explain">Lower output fps means more frames blended into each one.</p>
         </div>
         <div class="row stack opt" data-tip="Equal mixes all blended frames the same. Gaussian fades the outer ones, which looks most natural. Pyramid is in between.">
-          <div class="row-top"><span class="lbl">Weighting</span></div>
+          <div class="row-top"><span class="lbl">Blur weighting</span></div>
           <div class="seg wide" id="b-weighting"><button data-v="equal">Equal</button><button data-v="gaussian">Gaussian</button><button data-v="pyramid">Pyramid</button></div>
           <p class="explain">How the frames are mixed. Gaussian gives the softest trails.</p>
         </div>
         <div class="row stack opt" data-tip="Creates in-between frames first, so low fps footage blurs into a smooth streak instead of visible copies. Much slower, and can warp fast edges.">
-          <div class="row-top"><span class="lbl">Make extra frames first</span></div>
+          <div class="row-top"><span class="lbl">Interpolated fps</span></div>
           <div class="seg wide" id="b-interp"><button data-v="0">Off</button><button data-v="240">240</button><button data-v="480">480</button><button data-v="960">960</button></div>
           <p class="explain">Fixes ghosting on 60 fps clips. Slow; leave off for 240 fps footage.</p>
         </div>
       </div>
+
+      <details class="group adv" id="b-adv">
+        <summary>
+          <span class="lbl">Advanced<small id="b-adv-sum"></small></span>
+          <svg class="chev" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>
+        </summary>
+        <div class="row" data-tip="Game captures often repeat frames when the game stutters. This removes the repeats before new frames are made, so the blur stays smooth. Only works with interpolated fps on.">
+          <span class="lbl">Deduplicate<small id="b-dedupe-hint"></small></span>
+          <label class="switch"><input type="checkbox" id="b-dedupe"><span></span></label>
+        </div>
+        <div class="row stack opt" data-tip="Speed of the finished video. 0.5× is slow motion and also leaves more frames for the blur. Sound is sped up or slowed down to match.">
+          <div class="row-top"><span class="lbl">Timescale</span></div>
+          <div class="seg wide" id="b-timescale"><button data-v="0.25">0.25×</button><button data-v="0.5">0.5×</button><button data-v="1">1×</button><button data-v="1.5">1.5×</button><button data-v="2">2×</button></div>
+          <p class="explain">Slow motion or speed up. 1× keeps the real speed.</p>
+        </div>
+        <div class="row stack opt" data-tip="Makes the whole video lighter or darker.">
+          <div class="row-top"><span class="lbl">Brightness</span><output id="b-bright-out"></output></div>
+          <input type="range" class="glass-range" id="b-bright" min="-0.5" max="0.5" step="0.01" aria-label="Brightness">
+        </div>
+        <div class="row stack opt" data-tip="Difference between dark and light parts. Above 100% looks punchier.">
+          <div class="row-top"><span class="lbl">Contrast</span><output id="b-contrast-out"></output></div>
+          <input type="range" class="glass-range" id="b-contrast" min="0.5" max="1.5" step="0.01" aria-label="Contrast">
+        </div>
+        <div class="row stack opt" data-tip="How strong the colors are. 0% is black and white.">
+          <div class="row-top"><span class="lbl">Saturation</span><output id="b-sat-out"></output></div>
+          <input type="range" class="glass-range" id="b-sat" min="0" max="2" step="0.01" aria-label="Saturation">
+        </div>
+        <div class="row adv-foot">
+          <button type="button" class="link-btn" id="b-color-reset">Reset colors</button>
+        </div>
+      </details>
 
       <div class="group">
         <div class="row" data-tip="Keep the source size, or scale while blurring. You can still export for TikTok later in Convert.">
@@ -208,14 +248,23 @@
 
 <dialog id="dlg-settings" class="sheet">
   <h3>App settings</h3>
-  <div class="row" data-tip="The see-through look of the window. Liquid glass bends light at the panel edges, Acrylic is a frosted blur of your desktop. Off uses a solid dark color.">
+  <div class="row" data-tip="The see-through look of the window. Acrylic is a frosted blur of your desktop. Off uses a solid dark color.">
     <span class="lbl">Window glass</span>
-    <div class="seg" id="s-material"><button data-v="liquid">Liquid glass</button><button data-v="acrylic">Acrylic</button><button data-v="off">Off</button></div>
+    <div class="seg" id="s-material"><button data-v="acrylic">Acrylic</button><button data-v="off">Off</button></div>
   </div>
   <p class="hint" id="s-material-note"></p>
-  <div class="row" data-tip="The color of buttons, sliders and progress bars.">
-    <span class="lbl">Accent</span>
-    <div class="swatches" id="s-accent" role="radiogroup" aria-label="Accent color"></div>
+  <div class="picker">
+    <div class="pk-head">
+      <span class="lbl">Accent color</span>
+      <button class="link-btn" id="pk-reset" type="button">Reset</button>
+    </div>
+    <div class="pk-sv" id="pk-sv" tabindex="0" role="slider" aria-label="Saturation and brightness. Drag, or use the arrow keys."><span class="pk-dot" id="pk-dot"></span></div>
+    <input type="range" class="pk-hue" id="pk-hue" min="0" max="359" step="1" aria-label="Hue">
+    <div class="pk-row">
+      <span class="pk-chip" aria-hidden="true"></span>
+      <input type="text" id="pk-hex" spellcheck="false" autocomplete="off" maxlength="16" aria-label="Hex color code" data-tip="Type or paste a hex code, like #6cb8ff.">
+      <div class="swatches" id="s-accent" aria-label="Quick picks"></div>
+    </div>
   </div>
   <div class="row" data-tip="Shows a Windows notification when a video finishes while SwiftQL is in the background.">
     <span class="lbl">Notify when done</span>
@@ -244,6 +293,31 @@
   </div>
 </dialog>
 
+<dialog id="dlg-profile" class="sheet">
+  <h3>Save profile</h3>
+  <p class="lead" id="pf-lead"></p>
+  <label class="pf-field">
+    <span class="lbl">Name</span>
+    <input type="text" id="pf-name" maxlength="40" spellcheck="false" autocomplete="off" placeholder="TikTok 120 fps">
+  </label>
+  <p class="pf-note" id="pf-note" aria-live="polite"></p>
+  <div class="actions">
+    <button class="ghost" id="pf-cancel">Cancel</button>
+    <button class="primary" id="pf-save">Save profile</button>
+  </div>
+</dialog>
+
+<dialog id="dlg-history" class="sheet wide">
+  <h3>History</h3>
+  <div class="seg wide" id="h-tab"><button data-v="convert">Convert</button><button data-v="quick">Quick</button><button data-v="blur">Blur</button></div>
+  <ul class="h-list" id="h-list"></ul>
+  <p class="h-empty" id="h-empty" hidden></p>
+  <div class="actions">
+    <button class="ghost" id="h-clear">Clear history</button>
+    <button class="primary" id="h-close">Close</button>
+  </div>
+</dialog>
+
 <dialog id="dlg-noff" class="sheet">
   <h3>FFmpeg is missing</h3>
   <p class="lead">SwiftQL needs the ffmpeg folder that came in the zip. Keep it next to SwiftQL.exe, then restart the app.</p>
@@ -251,6 +325,5 @@
 </dialog>
 
 <script src="app.js"></script>
-<script src="glass.js"></script>
 </body>
 </html>

@@ -1,4 +1,4 @@
-/* SwiftQL v2: liquid glass panels (look after MasterKPG/rust-glass), optional Windows Acrylic, or solid. */
+/* SwiftQL v2: glass panels over Windows Acrylic, or solid. */
 :root {
   --text: #f3f5f8;
   --muted: #9aa3af;
@@ -23,9 +23,6 @@
   --font-d: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
   color-scheme: dark;
 }
-.accent-violet { --accent: #a78bfa; --accent-ink: #140b2b; --accent-soft: rgba(167, 139, 250, .2); }
-.accent-rose   { --accent: #ff7a9a; --accent-ink: #2a0710; --accent-soft: rgba(255, 122, 154, .18); }
-.accent-mint   { --accent: #5ee0b5; --accent-ink: #04201a; --accent-soft: rgba(94, 224, 181, .18); }
 
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
@@ -97,7 +94,24 @@ output, .num { font-variant-numeric: tabular-nums; }
   display: grid; place-items: center;
 }
 .icon-btn:hover { background: var(--surface-2); color: var(--text); }
-.icon-btn svg { width: 16px; height: 16px; }
+.icon-btn svg { width: 18px; height: 18px; display: block; }
+.adv > summary {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  min-height: 46px; padding: 8px 12px;
+  list-style: none; cursor: pointer; border-radius: var(--r);
+}
+.adv > summary::-webkit-details-marker { display: none; }
+.adv > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.adv > summary:hover .chev { color: var(--text); }
+.adv > summary small.set { color: var(--accent); }
+.adv .chev { color: var(--muted); flex: none; transition: transform .18s ease; }
+.adv[open] .chev { transform: rotate(180deg); }
+.adv[open] > summary { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.adv > .row { border-top: 1px solid rgba(255, 255, 255, .055); }
+.adv-foot { min-height: 0; justify-content: flex-end; padding: 4px 8px 6px; }
+.adv-foot .link-btn { margin-left: auto; }
+.adv-foot .link-btn:disabled { color: var(--muted); opacity: .5; cursor: default; background: none; }
+@media (prefers-reduced-motion: reduce) { .adv .chev { transition: none; } }
 .wc {
   width: 46px;
   border: 0; background: none;
@@ -233,6 +247,7 @@ body.dragging .drop.compact { padding: 22px 14px; }
 h2 { font: 600 20px/1.2 var(--font-d); margin: 4px 2px 12px; }
 .lead { color: var(--text); opacity: .86; margin: 0 2px 10px; user-select: text; }
 .hint { color: var(--muted); font-size: 12.5px; margin: 6px 2px 12px; min-height: 18px; }
+#preset-hint { min-height: 36px; }
 .group {
   border-radius: var(--r);
   background: var(--surface);
@@ -322,6 +337,38 @@ input[type="text"]:hover { background-color: var(--surface-hi); }
   transform: rotate(-45deg);
 }
 
+/* profiles */
+.pf-bar { display: flex; gap: 8px; margin: -2px 0 14px; }
+.pf-dd { flex: 1; min-width: 0; }
+.pf-dd .dd-val.none { color: var(--muted); }
+.pf-dd .dd-val small { margin-left: 8px; color: var(--muted); font-size: 12px; font-weight: 400; }
+.pf-save {
+  flex: none; height: 32px; padding: 0 12px;
+  border: 0; border-radius: var(--r-sm);
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent);
+  color: var(--text); font-size: 13px; font-weight: 600;
+  transition: background var(--t);
+}
+.pf-save:hover { background: color-mix(in srgb, var(--accent) 30%, transparent); }
+.pf-opt { gap: 8px; padding-right: 4px; }
+.pf-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.pf-del {
+  flex: none; display: grid; place-items: center;
+  min-width: 24px; height: 24px; padding: 0 6px;
+  border: 0; border-radius: 6px; background: none;
+  color: var(--muted); font-size: 12px; font-weight: 600;
+  opacity: 0; transition: opacity var(--t), background var(--t), color var(--t);
+}
+.pf-del svg { width: 9px; height: 9px; }
+.pf-opt.active .pf-del, .pf-del.sure { opacity: 1; }
+.pf-del:hover { background: rgba(255, 107, 107, .16); color: #ff8f8f; }
+.pf-del.sure { background: rgba(255, 107, 107, .22); color: #ffb0b0; }
+.pf-empty { padding: 10px 12px; color: var(--muted); font-size: 12.5px; line-height: 1.45; white-space: normal; }
+.pf-field { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; }
+.pf-field input { width: 100%; }
+.pf-note { min-height: 18px; margin: 6px 0 0; color: var(--muted); font-size: 12.5px; }
+
 /* segmented */
 .seg {
   display: inline-flex;
@@ -369,9 +416,8 @@ input[type="text"]:hover { background-color: var(--surface-hi); }
 }
 .preset.on span { color: var(--text); opacity: .8; }
 .preset.custom { grid-column: span 2; padding: 8px 12px; }
-.preset.custom:not(.on) { display: none; }
 
-/* ---------- liquid glass: range ---------- */
+/* ---------- range ---------- */
 .glass-range {
   --fill: 50%;
   -webkit-appearance: none; appearance: none;
@@ -417,7 +463,7 @@ input[type="text"]:hover { background-color: var(--surface-hi); }
     0 0 0 4px var(--accent-soft);
 }
 
-/* ---------- liquid glass: switch ---------- */
+/* ---------- switch ---------- */
 .switch { position: relative; flex: none; width: 46px; height: 26px; cursor: pointer; }
 .switch input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
 .switch span {
@@ -558,6 +604,72 @@ pre {
   user-select: text;
 }
 .swatches { display: flex; gap: 8px; }
+/* accent picker */
+.picker { padding: 10px 0 6px; }
+.pk-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.pk-sv {
+  --sv-hue: hsl(210, 100%, 50%);
+  position: relative;
+  height: 168px;
+  border-radius: var(--r);
+  background:
+    linear-gradient(to top, #000, rgba(0, 0, 0, 0)),
+    linear-gradient(to right, #fff, rgba(255, 255, 255, 0)),
+    var(--sv-hue);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .1);
+  cursor: crosshair;
+  touch-action: none;
+}
+.pk-sv:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.pk-dot {
+  position: absolute;
+  width: 20px; height: 20px;
+  margin: -10px 0 0 -10px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 3px solid #fff;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, .35), 0 2px 8px rgba(0, 0, 0, .45);
+  pointer-events: none;
+  transition: transform 160ms var(--spring);
+}
+.pk-sv.dragging .pk-dot { transform: scale(1.2); }
+.pk-hue {
+  --hue-c: hsl(210, 100%, 50%);
+  -webkit-appearance: none; appearance: none;
+  display: block;
+  width: 100%; height: 22px;
+  margin: 12px 0 0;
+  background: transparent;
+  cursor: pointer;
+}
+.pk-hue:focus-visible { outline: none; }
+.pk-hue::-webkit-slider-runnable-track {
+  height: 12px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #f00, #ff0 17%, #0f0 33%, #0ff 50%, #00f 67%, #f0f 83%, #f00);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .25);
+}
+.pk-hue::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 20px; height: 20px;
+  margin-top: -4px;
+  border-radius: 50%;
+  background: var(--hue-c);
+  border: 3px solid #fff;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, .35), 0 2px 6px rgba(0, 0, 0, .4);
+}
+.pk-hue:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 1px rgba(0, 0, 0, .35), 0 0 0 4px var(--accent-soft); }
+.pk-row { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+.pk-chip {
+  flex: none;
+  width: 32px; height: 32px;
+  border-radius: var(--r-sm);
+  background: var(--accent);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .2);
+}
+.pk-row input[type="text"] { width: 104px; font-variant-numeric: tabular-nums; }
+.pk-row input.bad { box-shadow: inset 0 0 0 1px var(--danger); }
+.pk-row .swatches { margin-left: auto; }
 .swatches button {
   width: 24px; height: 24px; border-radius: 50%;
   border: 0;
@@ -566,6 +678,26 @@ pre {
 }
 .swatches button.on { box-shadow: 0 0 0 2px #262a31, 0 0 0 4px currentColor; }
 .swatches button:hover { transform: scale(1.1); }
+.h-list {
+  list-style: none; margin: 12px 0 0; padding: 0;
+  max-height: 360px; overflow: auto;
+}
+.h-item {
+  display: flex; align-items: center; gap: 12px;
+  padding: 9px 4px;
+  border-top: 1px solid rgba(255, 255, 255, .06);
+}
+.h-item:first-child { border-top: 0; }
+.h-main { flex: 1; min-width: 0; }
+.h-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.h-meta { color: var(--muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.h-acts { display: flex; gap: 6px; flex: none; }
+.h-acts button {
+  border: 0; background: none; color: var(--muted);
+  padding: 5px 9px; border-radius: var(--r-sm); font-size: 12.5px;
+}
+.h-acts button:hover { background: var(--surface-2); color: var(--text); }
+.h-empty { margin: 28px 0 16px; text-align: center; color: var(--muted); }
 .about {
   display: grid; grid-template-columns: auto 1fr; gap: 4px 14px;
   margin: 14px 0 0; padding-top: 12px;
@@ -574,89 +706,6 @@ pre {
 }
 .about dt { color: var(--muted); }
 .about dd { margin: 0; user-select: text; }
-
-/* ---------- liquid glass ----------
-   After MasterKPG/rust-glass. glass.js runs a WebGL2 port of its shader on a canvas behind the page and
-   adds body.gl; the rules below are the CSS fallback for when WebGL2 isn't available: the window paints
-   its own soft backdrop and every panel is a lens over it (blur + saturation, a bright rim, a specular
-   top edge, a lit bevel in the corner and a faint chromatic fringe left/right). */
-body.liquid {
-  background: #14161b;
-  --glass-fill:
-    radial-gradient(140% 70% at 0% 0%, rgba(255, 255, 255, .075), transparent 46%),
-    linear-gradient(180deg, rgba(255, 255, 255, .075), rgba(255, 255, 255, .03));
-  --glass-edge:
-    inset 0 0 0 1px rgba(255, 255, 255, .095),
-    inset 0 1px 0 rgba(255, 255, 255, .2),
-    inset 0 -1px 0 rgba(255, 255, 255, .04),
-    inset 2px 0 0 -1px rgba(255, 120, 170, .07),
-    inset -2px 0 0 -1px rgba(110, 190, 255, .09);
-  --glass-shadow: 0 10px 30px rgba(0, 0, 0, .26), 0 1px 3px rgba(0, 0, 0, .2);
-  --glass-blur: blur(20px) saturate(170%) brightness(1.04);
-}
-body.liquid::before {
-  content: "";
-  position: fixed; inset: -10%;
-  z-index: -1;
-  pointer-events: none;
-  background:
-    radial-gradient(38% 46% at 12% 18%, color-mix(in srgb, var(--accent) 46%, transparent), transparent 70%),
-    radial-gradient(34% 40% at 88% 12%, rgba(167, 139, 250, .28), transparent 70%),
-    radial-gradient(44% 50% at 78% 92%, color-mix(in srgb, var(--accent) 30%, transparent), transparent 72%),
-    radial-gradient(30% 36% at 30% 96%, rgba(94, 224, 181, .16), transparent 70%),
-    linear-gradient(160deg, #1a1d24, #121419 60%, #16181e);
-  filter: blur(30px);
-}
-body.liquid :is(.group, .item, .preset, .dest, .drop) {
-  background: var(--glass-fill);
-  box-shadow: var(--glass-edge), var(--glass-shadow);
-  backdrop-filter: var(--glass-blur);
-}
-body.liquid .drop { border-color: rgba(255, 255, 255, .2); }
-body.liquid .drop:hover, body.liquid .dest:hover, body.liquid .preset:hover {
-  background:
-    radial-gradient(140% 70% at 0% 0%, rgba(255, 255, 255, .1), transparent 46%),
-    linear-gradient(180deg, rgba(255, 255, 255, .11), rgba(255, 255, 255, .05));
-}
-body.liquid .preset.on {
-  background:
-    radial-gradient(140% 70% at 0% 0%, rgba(255, 255, 255, .12), transparent 46%),
-    linear-gradient(180deg, color-mix(in srgb, var(--accent) 26%, transparent), color-mix(in srgb, var(--accent) 12%, transparent));
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 60%, transparent), inset 0 1px 0 rgba(255, 255, 255, .25), var(--glass-shadow);
-}
-body.liquid .bar {
-  background: linear-gradient(180deg, rgba(255, 255, 255, .05), rgba(255, 255, 255, .02));
-  border-top: 0;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12);
-  backdrop-filter: var(--glass-blur);
-}
-body.liquid .tip {
-  background: linear-gradient(180deg, rgba(52, 57, 67, .8), rgba(34, 37, 44, .84));
-  backdrop-filter: blur(22px) saturate(170%);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .12), inset 0 1px 0 rgba(255, 255, 255, .2), 0 10px 28px rgba(0, 0, 0, .45);
-}
-body.liquid dialog.sheet {
-  background:
-    radial-gradient(120% 50% at 0% 0%, rgba(255, 255, 255, .08), transparent 50%),
-    linear-gradient(180deg, rgba(44, 49, 58, .82), rgba(28, 31, 37, .88));
-  backdrop-filter: blur(30px) saturate(180%);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .12), inset 0 1px 0 rgba(255, 255, 255, .22), 0 28px 70px rgba(0, 0, 0, .55);
-}
-body.liquid dialog::backdrop { background: rgba(8, 9, 12, .4); backdrop-filter: blur(4px); }
-
-/* GPU glass (glass.js): the canvas draws the backdrop and the panels, CSS only keeps the content. */
-.glass-canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: -1; pointer-events: none; display: block; }
-body.liquid.gl { background: #14161b; }
-body.liquid.gl::before { display: none; }
-body.liquid.gl :is(.group, .item, .preset, .dest, .drop),
-body.liquid.gl :is(.group, .item, .preset, .dest, .drop):hover,
-body.liquid.gl .preset.on, body.liquid.gl .item.running {
-  background: transparent;
-  box-shadow: none;
-  backdrop-filter: none;
-}
-body.liquid.gl .drop { border-color: rgba(255, 255, 255, .14); }
-body.liquid.gl .bar { backdrop-filter: none; } /* a blur here would smear the GPU glass under it */
 
 /* ---------- small windows ---------- */
 @media (max-width: 860px) {

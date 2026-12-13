@@ -17,8 +17,8 @@ const h = (tag, cls, text) => {
 /* ---------------- settings ---------------- */
 
 const DEFAULTS = {
-  material: 'liquid',
-  accent: 'ice',
+  material: 'acrylic',
+  accent: '#6cb8ff',
   destDir: null,
   notify: true,
   tab: 'convert',
@@ -27,9 +27,13 @@ const DEFAULTS = {
     codec: 'h264', encoder: 'auto', hdrFix: true, sharpen: false, twoPass: false, suffix: '',
   },
   quick: { suffix: '' },
+  history: { convert: [], quick: [], blur: [] },
+  profiles: { convert: [], blur: [] },
+  activeProfile: { convert: '', blur: '' },
   blur: {
     blurAmount: 0.8, blurFps: 60, weighting: 'gaussian', interpolateFps: 0, quality: 'high',
     shortSide: 0, hdrFix: true, encoder: 'auto', codec: 'h264', suffix: '',
+    deduplicate: false, timescale: 1, brightness: 0, contrast: 1, saturation: 1,
   },
 };
 
@@ -44,6 +48,8 @@ const PRESETS = [
     v: { shortSide: 2160, fps: 0, bitrateKbps: 60000, audioKbps: 320 } },
 ];
 
+const DEFAULT_ACCENT = '#6cb8ff';
+// Quick picks under the color picker. ids are what older versions saved.
 const ACCENTS = [
   { id: 'ice', color: '#6cb8ff', name: 'Ice' },
   { id: 'violet', color: '#a78bfa', name: 'Violet' },
@@ -52,7 +58,6 @@ const ACCENTS = [
 ];
 
 const MATERIAL_NOTES = {
-  liquid: 'Refractive glass panels over a soft backdrop in your accent color.',
   acrylic: 'Frosted blur of what is behind the window. Can feel slower on older PCs.',
   off: 'Solid dark background, flat panels.',
 };
@@ -77,6 +82,7 @@ let saveTimer = 0;
 function save() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => invoke('save_settings', { settings: S }).catch(() => {}), 300);
+  updateProfileBars();
 }
 
 /* ---------------- formatting ---------------- */
@@ -123,7 +129,8 @@ function setTab(tab, animate = true) {
   }
   if (!animate) requestAnimationFrame(() => (pill.style.transition = ''));
   for (const p of $$('.pane')) p.classList.toggle('on', p.dataset.pane === tab);
-  updateFooter();
+  for (const it of items) if (it.el) it.el.hidden = it.mode !== tab;
+  updateQueue();
   save();
 }
 
@@ -183,12 +190,6 @@ function applyPreset(id) {
   save();
 }
 
-function markCustom() {
-  const c = S.convert;
-  const match = PRESETS.find((p) => Object.entries(p.v).every(([k, v]) => c[k] === v));
-  c.preset = match ? match.id : 'custom';
-}
-
 function gpuOk(codec) {
   return codec === 'hevc' ? caps.nvencHevc : caps.nvencH264;
 }
@@ -205,14 +206,13 @@ function fixEncoder(o, prefix) {
 
 function syncConvert() {
   const c = S.convert;
-  markCustom();
   for (const b of $$('#presets .preset')) {
     const on = b.dataset.id === c.preset;
     b.classList.toggle('on', on);
     b.setAttribute('aria-checked', String(on));
   }
   const p = PRESETS.find((x) => x.id === c.preset);
-  $('#preset-hint').textContent = p ? p.hint : 'Pick a preset above to go back to a tested setup.';
+  $('#preset-hint').textContent = p ? p.hint : 'Your own settings. Pick a preset to go back to a tested setup.';
 
   $('#c-res').value = String(c.shortSide);
   $('#c-fps').value = String(c.fps);
@@ -238,10 +238,12 @@ function syncConvert() {
 
 function bindConvert() {
   const change = (fn) => (e) => { fn(e.target); syncConvert(); save(); };
-  $('#c-res').addEventListener('change', change((t) => (S.convert.shortSide = +t.value)));
-  $('#c-fps').addEventListener('change', change((t) => (S.convert.fps = +t.value)));
-  $('#c-audio').addEventListener('change', change((t) => (S.convert.audioKbps = +t.value)));
-  $('#c-bitrate').addEventListener('input', change((t) => (S.convert.bitrateKbps = +t.value * 1000)));
+  // Size, frame rate, bitrate and audio are what a preset sets, so touching them makes it Custom.
+  const own = (fn) => change((t) => { fn(t); S.convert.preset = 'custom'; });
+  $('#c-res').addEventListener('change', own((t) => (S.convert.shortSide = +t.value)));
+  $('#c-fps').addEventListener('change', own((t) => (S.convert.fps = +t.value)));
+  $('#c-audio').addEventListener('change', own((t) => (S.convert.audioKbps = +t.value)));
+  $('#c-bitrate').addEventListener('input', own((t) => (S.convert.bitrateKbps = +t.value * 1000)));
   segBind('c-codec', (v) => { S.convert.codec = v; syncConvert(); save(); });
   segBind('c-encoder', (v) => { S.convert.encoder = v; syncConvert(); save(); });
   $('#c-hdr').addEventListener('change', change((t) => (S.convert.hdrFix = t.checked)));
@@ -253,6 +255,205 @@ function bindConvert() {
 
 function cleanSuffix(s) {
   return s.replace(/[<>:"/\\|?*\x00-\x1f]/g, '').slice(0, 32);
+}
+
+/* ---------------- profiles ---------------- */
+// Named snapshots of a tab's settings. Stored as { name, v } with v a copy of S.convert / S.blur.
+
+const PROFILE_MAX = 30;
+const PROFILE_KINDS = ['convert', 'blur'];
+const PROFILE_TAB = { convert: 'Convert', blur: 'Motion blur' };
+let pfKind = 'convert';
+
+function syncKind(kind) {
+  if (kind === 'convert') syncConvert();
+  else syncBlur();
+}
+
+function findProfile(kind, name) {
+  return S.profiles[kind].find((p) => p.name === name) || null;
+}
+
+function profileEdited(kind, p) {
+  const cur = S[kind];
+  return Object.keys(cur).some((k) => k in p.v && p.v[k] !== cur[k]);
+}
+
+function updateProfileBars() {
+  for (const kind of PROFILE_KINDS) {
+    const btn = $(`#pf-${kind}`);
+    if (!btn) continue;
+    const val = btn.querySelector('.dd-val');
+    const p = findProfile(kind, S.activeProfile[kind]);
+    val.textContent = p ? p.name : (S.profiles[kind].length ? 'Pick a profile' : 'No profiles yet');
+    val.classList.toggle('none', !p);
+    if (p && profileEdited(kind, p)) val.append(h('small', null, 'edited'));
+  }
+}
+
+function applyProfile(kind, name) {
+  const p = findProfile(kind, name);
+  if (!p) return;
+  merge(S[kind], structuredClone({ ...DEFAULTS[kind], ...p.v }));
+  S.activeProfile[kind] = name;
+  syncKind(kind);
+  save();
+  flashStatus(`Loaded ${name}`);
+}
+
+function saveProfile(kind, raw) {
+  const name = raw.trim().slice(0, 40);
+  if (!name) return false;
+  const list = S.profiles[kind];
+  const entry = { name, v: structuredClone(S[kind]) };
+  const i = list.findIndex((p) => p.name === name);
+  if (i >= 0) list[i] = entry;
+  else if (list.length >= PROFILE_MAX) {
+    $('#pf-note').textContent = `You can keep ${PROFILE_MAX} profiles. Delete one first.`;
+    return false;
+  } else list.push(entry);
+  S.activeProfile[kind] = name;
+  save();
+  flashStatus(`Saved ${name}`);
+  return true;
+}
+
+function deleteProfile(kind, name) {
+  S.profiles[kind] = S.profiles[kind].filter((p) => p.name !== name);
+  if (S.activeProfile[kind] === name) S.activeProfile[kind] = '';
+  save();
+}
+
+function pfDialogCheck() {
+  const name = $('#pf-name').value.trim();
+  $('#pf-save').disabled = !name;
+  $('#pf-note').textContent = findProfile(pfKind, name) ? 'A profile with this name exists. Saving replaces it.' : '';
+}
+
+function openProfileDialog(kind) {
+  pfKind = kind;
+  $('#pf-lead').textContent = `Keeps every ${PROFILE_TAB[kind]} setting under a name, so you can switch back in one click.`;
+  $('#pf-name').value = S.activeProfile[kind];
+  pfDialogCheck();
+  $('#dlg-profile').showModal();
+  $('#pf-name').focus();
+  $('#pf-name').select();
+}
+
+function submitProfileDialog() {
+  if (saveProfile(pfKind, $('#pf-name').value)) $('#dlg-profile').close();
+}
+
+function bindProfileBar(kind) {
+  const btn = $(`#pf-${kind}`);
+  let pop = null;
+  let active = 0;
+
+  const rows = () => (pop ? [...pop.querySelectorAll('.pf-opt')] : []);
+  const setActive = (i) => {
+    const r = rows();
+    if (!r.length) return;
+    active = (i + r.length) % r.length;
+    r.forEach((el, k) => el.classList.toggle('active', k === active));
+    pop.setAttribute('aria-activedescendant', r[active].id);
+  };
+
+  const close = (refocus = false) => {
+    if (!pop) return;
+    const p = pop;
+    pop = null;
+    closeOpenDropdown = null;
+    btn.setAttribute('aria-expanded', 'false');
+    btn.classList.remove('open');
+    p.classList.remove('in');
+    p.classList.add('out');
+    setTimeout(() => p.remove(), 140);
+    if (refocus) btn.focus();
+  };
+
+  const place = () => {
+    const r = btn.getBoundingClientRect();
+    const ph = pop.offsetHeight;
+    const up = innerHeight - r.bottom < ph + 12 && r.top > ph + 12;
+    const w = Math.max(r.width, 240);
+    pop.style.width = `${w}px`;
+    pop.style.left = `${Math.max(8, Math.min(r.left, innerWidth - w - 8))}px`;
+    pop.style.top = `${up ? r.top - ph - 6 : r.bottom + 6}px`;
+    pop.classList.toggle('up', up);
+  };
+
+  const build = () => {
+    pop.textContent = '';
+    const list = S.profiles[kind];
+    if (!list.length) {
+      pop.append(h('div', 'pf-empty', 'Set things up the way you like, then press Save profile to keep them under a name.'));
+      return;
+    }
+    list.forEach((p, i) => {
+      const el = h('div', 'dd-opt pf-opt');
+      el.id = `pf-${kind}-opt${i}`;
+      el.setAttribute('role', 'option');
+      el.setAttribute('aria-selected', String(p.name === S.activeProfile[kind]));
+      const del = h('button', 'pf-del');
+      del.type = 'button';
+      del.tabIndex = -1;
+      del.setAttribute('aria-label', `Delete ${p.name}`);
+      del.innerHTML = X_SVG;
+      del.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (!del.classList.contains('sure')) {
+          del.classList.add('sure');
+          del.textContent = 'Delete';
+          return;
+        }
+        deleteProfile(kind, p.name);
+        build();
+        setActive(Math.min(i, S.profiles[kind].length - 1));
+        place();
+      });
+      el.append(h('span', 'pf-name', p.name), del);
+      el.addEventListener('pointermove', () => { if (active !== i) setActive(i); });
+      el.addEventListener('click', () => { applyProfile(kind, p.name); close(true); });
+      pop.append(el);
+    });
+  };
+
+  const onKey = (e) => {
+    const r = rows();
+    if (e.key === 'ArrowDown') setActive(active + 1);
+    else if (e.key === 'ArrowUp') setActive(active - 1);
+    else if (e.key === 'Enter' || e.key === ' ') { if (r[active]) r[active].click(); }
+    else if (e.key === 'Delete') { if (r[active]) r[active].querySelector('.pf-del').click(); }
+    else if (e.key === 'Escape') close(true);
+    else if (e.key === 'Tab') { close(true); return; }
+    else return;
+    e.preventDefault();
+  };
+
+  const open = () => {
+    if (closeOpenDropdown) closeOpenDropdown();
+    pop = h('div', 'dd-pop pf-pop');
+    pop.setAttribute('role', 'listbox');
+    pop.setAttribute('aria-label', `${PROFILE_TAB[kind]} profiles`);
+    pop.tabIndex = -1;
+    build();
+    pop.addEventListener('keydown', onKey);
+    document.body.append(pop);
+    place();
+    setActive(Math.max(0, S.profiles[kind].findIndex((p) => p.name === S.activeProfile[kind])));
+    btn.setAttribute('aria-expanded', 'true');
+    btn.classList.add('open');
+    pop.focus({ preventScroll: true });
+    requestAnimationFrame(() => pop && pop.classList.add('in'));
+    closeOpenDropdown = close;
+  };
+
+  btn.insertAdjacentHTML('beforeend', '<svg class="dd-chev" viewBox="0 0 10 6" aria-hidden="true"><path d="M1 1l4 4 4-4"/></svg>');
+  btn.addEventListener('click', () => (pop ? close(true) : open()));
+  btn.addEventListener('keydown', (e) => {
+    if (!pop && ['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(e.key)) { e.preventDefault(); open(); }
+  });
+  $(`#pf-${kind}-save`).addEventListener('click', () => openProfileDialog(kind));
 }
 
 /* ---------------- quick pane ---------------- */
@@ -276,7 +477,8 @@ function blendWeights(n, w) {
 
 /* The clip the readout talks about: the first one waiting, else the first one in the list. */
 function sampleItem() {
-  return items.find((i) => i.state === 'waiting' && i.info) || items.find((i) => i.info) || null;
+  const mine = items.filter((i) => i.mode === 'blur');
+  return mine.find((i) => i.state === 'waiting' && i.info) || mine.find((i) => i.info) || null;
 }
 
 function syncBlur() {
@@ -297,8 +499,35 @@ function syncBlur() {
   $('#b-hdr').disabled = !caps.zscale;
   $('#b-suffix').value = b.suffix;
 
+  const dedupeOk = b.interpolateFps > 0;
+  $('#b-dedupe').checked = b.deduplicate;
+  $('#b-dedupe').disabled = !dedupeOk;
+  $('#b-dedupe-hint').textContent = dedupeOk ? 'Drops repeated frames so stutters don\u2019t smear' : 'Needs interpolated fps on';
+  segSet('b-timescale', b.timescale);
+  const colorRows = [
+    ['b-bright', b.brightness, (v) => `${v > 0 ? '+' : ''}${Math.round(v * 100)}`],
+    ['b-contrast', b.contrast, (v) => `${Math.round(v * 100)}%`],
+    ['b-sat', b.saturation, (v) => `${Math.round(v * 100)}%`],
+  ];
+  for (const [id, v, fmt] of colorRows) {
+    const r = $(`#${id}`);
+    r.value = String(v);
+    setFill(r);
+    $(`#${id}-out`).textContent = fmt(v);
+  }
+  const colorsOff = b.brightness === 0 && b.contrast === 1 && b.saturation === 1;
+  $('#b-color-reset').disabled = colorsOff;
+  const changed = [];
+  if (b.deduplicate && dedupeOk) changed.push('Deduplicate');
+  if (b.timescale !== 1) changed.push(`${b.timescale}\u00d7 speed`);
+  if (!colorsOff) changed.push('Colors');
+  $('#b-adv-sum').textContent = changed.length ? changed.join(', ') : 'Deduplicate, timescale and colors';
+  $('#b-adv-sum').classList.toggle('set', changed.length > 0);
+
   const it = sampleItem();
-  const src = it ? it.info.fps || 60 : 240;
+  const ts = b.timescale > 0 ? b.timescale : 1;
+  const raw = it ? it.info.fps || 60 : 240;
+  const src = raw * ts;
   const interp = b.interpolateFps > src + 0.5 ? b.interpolateFps : 0;
   const base = interp || src;
   const n = Math.min(128, Math.max(1, Math.round(Math.min(1, Math.max(0, b.blurAmount)) * base / b.blurFps)));
@@ -311,7 +540,7 @@ function syncBlur() {
   while (viz.children.length > shown) viz.lastChild.remove();
   [...viz.children].forEach((el, i) => (el.style.height = `${Math.max(8, (w[i] / max) * 100)}%`));
 
-  const who = it ? `Your ${fmtFps(src)} clip` : 'A 240 fps clip';
+  const who = it ? `Your ${fmtFps(raw)} clip` : 'A 240 fps clip';
   let text;
   if (n <= 1) {
     text = `${who} gets no visible blur at these settings. Raise the amount or lower the output frame rate.`;
@@ -319,8 +548,9 @@ function syncBlur() {
     text = `${who} is first made into ${interp} fps, then ${n} frames are blended into each output frame.`;
   } else {
     text = `${who} blends ${n} frames into each output frame.`;
-    if (src < 100 && n < 4) text += ' For smoother trails, turn on extra frames below.';
+    if (src < 100 && n < 4) text += ' For smoother trails, turn on interpolated fps below.';
   }
+  if (ts !== 1) text += ` Plays at ${ts}\u00d7 speed${ts < 1 ? ', so it has ' + fmtFps(src) + ' of motion to blend' : ''}.`;
   $('#b-readout').textContent = text;
 }
 
@@ -335,6 +565,17 @@ function bindBlur() {
   segBind('b-codec', (v) => { S.blur.codec = v; syncBlur(); save(); });
   $('#b-hdr').addEventListener('change', (e) => { S.blur.hdrFix = e.target.checked; save(); });
   $('#b-suffix').addEventListener('input', (e) => { S.blur.suffix = cleanSuffix(e.target.value); save(); });
+  $('#b-dedupe').addEventListener('change', (e) => { S.blur.deduplicate = e.target.checked; syncBlur(); save(); });
+  segBind('b-timescale', (v) => { S.blur.timescale = +v; syncBlur(); save(); });
+  const colorKey = { 'b-bright': 'brightness', 'b-contrast': 'contrast', 'b-sat': 'saturation' };
+  for (const [id, k] of Object.entries(colorKey)) {
+    $(`#${id}`).addEventListener('input', (e) => { S.blur[k] = Math.round(+e.target.value * 100) / 100; syncBlur(); save(); });
+  }
+  $('#b-color-reset').addEventListener('click', () => {
+    Object.assign(S.blur, { brightness: 0, contrast: 1, saturation: 1 });
+    syncBlur();
+    save();
+  });
 }
 
 /* ---------------- queue ---------------- */
@@ -345,7 +586,9 @@ let jobSeq = 1;
 let running = false;
 let stopping = false;
 let current = null;
-let batch = { done: 0, failed: 0, total: 0 };
+let batch = { done: 0, failed: 0, total: 0, mode: 'convert' };
+// Each tab keeps its own list; items remember the tab they were added on.
+const tabItems = () => items.filter((i) => i.mode === S.tab);
 
 const X_SVG = '<svg viewBox="0 0 10 10"><path d="M1 1l8 8M9 1L1 9" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>';
 
@@ -353,8 +596,8 @@ async function addFiles(paths) {
   const fresh = [];
   for (const p of paths) {
     if (!videoExts.includes(extOf(p))) continue;
-    if (items.some((i) => i.path === p && i.state !== 'done')) continue;
-    const it = { id: itemSeq++, path: p, name: baseName(p), info: null, thumb: null, state: 'waiting', pct: 0, el: null };
+    if (items.some((i) => i.path === p && i.mode === S.tab && i.state !== 'done')) continue;
+    const it = { id: itemSeq++, mode: S.tab, path: p, name: baseName(p), info: null, thumb: null, state: 'waiting', pct: 0, el: null };
     items.push(it);
     fresh.push(it);
     renderItem(it);
@@ -373,7 +616,7 @@ async function addFiles(paths) {
       continue;
     }
     renderItem(it);
-    if (S.tab === 'blur') syncBlur();
+    if (it.mode === 'blur') syncBlur();
     invoke('thumb', { path: it.path, duration: it.info.duration || 0 })
       .then((t) => { if (t) { it.thumb = t; renderItem(it); } })
       .catch(() => {});
@@ -390,6 +633,7 @@ function renderItem(it) {
   }
   const li = it.el;
   li.className = `item ${it.state}`;
+  li.hidden = it.mode !== S.tab;
   $('.item-name', li).textContent = it.name;
   $('.item-name', li).title = it.path;
   if (it.thumb) $('.thumb', li).style.backgroundImage = `url("${it.thumb}")`;
@@ -477,21 +721,23 @@ function removeItem(it) {
 }
 
 function updateQueue() {
-  const n = items.length;
+  const mine = tabItems();
+  const n = mine.length;
   $('#drop').classList.toggle('compact', n > 0);
   $('#queue-head').hidden = n === 0;
-  const waiting = items.filter((i) => i.state === 'waiting').length;
-  const done = items.filter((i) => i.state === 'done').length;
+  const waiting = mine.filter((i) => i.state === 'waiting').length;
+  const done = mine.filter((i) => i.state === 'done').length;
   let txt = plural(n, 'video', 'videos');
   if (done) txt += `, ${done} done`;
   $('#queue-count').textContent = txt;
-  $('#btn-clear').disabled = !items.some((i) => i.state === 'done' || i.state === 'error');
+  $('#btn-clear').disabled = !mine.some((i) => i.state === 'done' || i.state === 'error');
   updateFooter(waiting);
 }
 
 const VERB = { convert: 'Convert', quick: 'Copy', blur: 'Blur' };
+const VERB_NAME = { convert: 'Convert', quick: 'Quick', blur: 'Blur' };
 
-function updateFooter(waiting = items.filter((i) => i.state === 'waiting').length) {
+function updateFooter(waiting = tabItems().filter((i) => i.state === 'waiting').length) {
   const start = $('#btn-start');
   const label = $('#btn-start-label');
   if (running) {
@@ -518,7 +764,7 @@ function flashStatus(text) {
 /* ---------------- running jobs ---------------- */
 
 function buildSpec(it) {
-  const kind = S.tab;
+  const kind = it.mode;
   const base = { input: it.path, outDir: S.destDir || null, kind };
   if (kind === 'quick') return { ...base, suffix: S.quick.suffix || 'upload' };
   if (kind === 'blur') {
@@ -527,6 +773,8 @@ function buildSpec(it) {
       ...base, blurAmount: b.blurAmount, blurFps: b.blurFps, weighting: b.weighting,
       interpolateFps: b.interpolateFps, quality: b.quality, shortSide: b.shortSide, fps: 0,
       hdrFix: b.hdrFix, encoder: b.encoder, codec: b.codec, suffix: b.suffix || 'blur',
+      deduplicate: b.deduplicate && b.interpolateFps > 0, timescale: b.timescale,
+      brightness: b.brightness, contrast: b.contrast, saturation: b.saturation,
     };
   }
   const c = S.convert;
@@ -539,17 +787,17 @@ function buildSpec(it) {
 
 function startQueue() {
   if (running) return;
-  const waiting = items.filter((i) => i.state === 'waiting');
+  const waiting = tabItems().filter((i) => i.state === 'waiting');
   if (!waiting.length) return;
   running = true;
   stopping = false;
-  batch = { done: 0, failed: 0, total: waiting.length };
+  batch = { done: 0, failed: 0, total: waiting.length, mode: S.tab };
   items.forEach(renderItem);
   next();
 }
 
 async function next() {
-  const it = stopping ? null : items.find((i) => i.state === 'waiting' && i.info);
+  const it = stopping ? null : items.find((i) => i.mode === batch.mode && i.state === 'waiting' && i.info);
   if (!it) return finishQueue();
   current = it;
   it.jobId = jobSeq++;
@@ -619,6 +867,7 @@ function onDone({ id, data }) {
   it.result = data;
   batch.done++;
   current = null;
+  addHistory(it, data);
   renderItem(it);
   updateQueue();
   next();
@@ -627,6 +876,61 @@ function onDone({ id, data }) {
 function onError({ id, data }) {
   const it = byJob(id);
   if (it) jobFailed(it, data);
+}
+
+/* ---------------- history ---------------- */
+
+const HISTORY_MAX = 100;
+let histTab = 'convert';
+
+function addHistory(it, r) {
+  const list = S.history[it.mode];
+  if (!list) return;
+  list.unshift({ name: it.name, input: it.path, output: r.output, size: r.size || 0, at: Date.now() });
+  if (list.length > HISTORY_MAX) list.length = HISTORY_MAX;
+  save();
+  if ($('#dlg-history').open) renderHistory();
+}
+
+function fmtWhen(ms) {
+  const d = new Date(ms), now = new Date();
+  const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  if (d.toDateString() === now.toDateString()) return `Today ${time}`;
+  const y = new Date(now);
+  y.setDate(now.getDate() - 1);
+  if (d.toDateString() === y.toDateString()) return `Yesterday ${time}`;
+  return `${d.toLocaleDateString([], { day: 'numeric', month: 'short' })} ${time}`;
+}
+
+function openHistory() {
+  histTab = S.tab;
+  renderHistory();
+  $('#dlg-history').showModal();
+}
+
+function renderHistory() {
+  segSet('h-tab', histTab);
+  const list = S.history[histTab];
+  const ul = $('#h-list');
+  ul.textContent = '';
+  $('#h-empty').hidden = list.length > 0;
+  $('#h-empty').textContent = `Nothing finished on the ${VERB_NAME[histTab]} tab yet.`;
+  $('#h-clear').disabled = !list.length;
+  for (const e of list) {
+    const li = h('li', 'h-item');
+    const main = h('div', 'h-main');
+    const name = h('div', 'h-name', baseName(e.output));
+    name.title = e.output;
+    main.append(name, h('div', 'h-meta', `${fmtWhen(e.at)}, ${fmtSize(e.size)}, from ${e.name}`));
+    const acts = h('div', 'h-acts');
+    const b1 = h('button', null, 'Play');
+    b1.addEventListener('click', () => invoke('open_file', { path: e.output }).catch(flashStatus));
+    const b2 = h('button', null, 'Show in folder');
+    b2.addEventListener('click', () => invoke('reveal', { path: e.output }).catch(flashStatus));
+    acts.append(b1, b2);
+    li.append(main, acts);
+    ul.append(li);
+  }
 }
 
 /* ---------------- dialogs ---------------- */
@@ -651,6 +955,46 @@ function renderAbout(init) {
   row('GPU encoder', gpu);
 }
 
+/* ---------------- accent color picker ---------------- */
+
+const clamp01 = (x) => Math.min(1, Math.max(0, x));
+
+function normHex(s, allowShort = true) {
+  s = String(s || '').trim().replace(/^#/, '');
+  if (allowShort && /^[0-9a-f]{3}$/i.test(s)) s = s.split('').map((c) => c + c).join('');
+  return /^[0-9a-f]{6}$/i.test(s) ? `#${s.toLowerCase()}` : null;
+}
+
+function hexToRgb(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+function hsvToHex(hue, s, v) {
+  const f = (n) => {
+    const k = (n + hue / 60) % 6;
+    return Math.round((v - v * s * Math.max(0, Math.min(k, 4 - k, 1))) * 255);
+  };
+  return `#${[f(5), f(3), f(1)].map((x) => x.toString(16).padStart(2, '0')).join('')}`;
+}
+
+function hexToHsv(hex) {
+  const [r, g, b] = hexToRgb(hex).map((x) => x / 255);
+  const max = Math.max(r, g, b), d = max - Math.min(r, g, b);
+  let hue = 0;
+  if (d) {
+    if (max === r) hue = ((g - b) / d) % 6;
+    else if (max === g) hue = (b - r) / d + 2;
+    else hue = (r - g) / d + 4;
+    hue *= 60;
+    if (hue < 0) hue += 360;
+  }
+  return { h: hue, s: max ? d / max : 0, v: max };
+}
+
+// Picker position. Kept separately so the hue survives dragging to grey or black.
+let pk = { h: 210, s: 0.58, v: 1 };
+
 function renderAccents() {
   const box = $('#s-accent');
   box.textContent = '';
@@ -659,37 +1003,105 @@ function renderAccents() {
     b.type = 'button';
     b.style.color = a.color;
     b.style.background = a.color;
-    b.setAttribute('role', 'radio');
-    b.setAttribute('aria-label', a.name);
-    b.dataset.v = a.id;
-    b.addEventListener('click', () => setAccent(a.id));
+    b.setAttribute('aria-label', `${a.name} (${a.color})`);
+    b.dataset.v = a.color;
+    b.addEventListener('click', () => setAccent(a.color));
     box.append(b);
   }
 }
 
-function setAccent(id) {
-  if (!ACCENTS.some((a) => a.id === id)) id = 'ice';
-  S.accent = id;
-  for (const a of ACCENTS) document.body.classList.toggle(`accent-${a.id}`, a.id === id);
-  for (const b of $$('#s-accent button')) {
-    const on = b.dataset.v === id;
-    b.classList.toggle('on', on);
-    b.setAttribute('aria-checked', String(on));
+function setAccent(hex, from = '') {
+  hex = normHex(hex) || DEFAULT_ACCENT;
+  S.accent = hex;
+  const [r, g, b] = hexToRgb(hex);
+  const root = document.documentElement.style;
+  root.setProperty('--accent', hex);
+  root.setProperty('--accent-soft', `rgba(${r}, ${g}, ${b}, .18)`);
+  root.setProperty('--accent-ink', (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 > 0.55 ? '#06121f' : '#ffffff');
+  if (from !== 'picker') {
+    const n = hexToHsv(hex);
+    pk = { h: n.s && n.v ? n.h : pk.h, s: n.s, v: n.v };
   }
+  drawPicker(from);
   save();
 }
 
+function drawPicker(from = '') {
+  const sv = $('#pk-sv');
+  sv.style.setProperty('--sv-hue', `hsl(${pk.h}, 100%, 50%)`);
+  sv.setAttribute('aria-valuetext', `saturation ${Math.round(pk.s * 100)}%, brightness ${Math.round(pk.v * 100)}%`);
+  const dot = $('#pk-dot');
+  dot.style.left = `${pk.s * 100}%`;
+  dot.style.top = `${(1 - pk.v) * 100}%`;
+  const hue = $('#pk-hue');
+  if (from !== 'hue') hue.value = String(Math.round(pk.h));
+  hue.style.setProperty('--hue-c', `hsl(${pk.h}, 100%, 50%)`);
+  const hx = $('#pk-hex');
+  if (from !== 'hex') {
+    hx.value = S.accent;
+    hx.classList.remove('bad');
+  }
+  for (const b of $$('#s-accent button')) b.classList.toggle('on', b.dataset.v === S.accent);
+}
+
+function bindPicker() {
+  const sv = $('#pk-sv');
+  const fromPicker = () => setAccent(hsvToHex(pk.h, pk.s, pk.v), 'picker');
+  const moveTo = (e) => {
+    const r = sv.getBoundingClientRect();
+    pk.s = clamp01((e.clientX - r.left) / r.width);
+    pk.v = 1 - clamp01((e.clientY - r.top) / r.height);
+    fromPicker();
+  };
+  sv.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    sv.setPointerCapture(e.pointerId);
+    sv.classList.add('dragging');
+    moveTo(e);
+  });
+  sv.addEventListener('pointermove', (e) => { if (sv.hasPointerCapture(e.pointerId)) moveTo(e); });
+  const end = () => sv.classList.remove('dragging');
+  sv.addEventListener('pointerup', end);
+  sv.addEventListener('pointercancel', end);
+  sv.addEventListener('keydown', (e) => {
+    const step = e.shiftKey ? 0.1 : 0.02;
+    const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] }[e.key];
+    if (!d) return;
+    e.preventDefault();
+    pk.s = clamp01(pk.s + d[0]);
+    pk.v = clamp01(pk.v + d[1]);
+    fromPicker();
+  });
+  $('#pk-hue').addEventListener('input', (e) => {
+    pk.h = Number(e.target.value);
+    setAccent(hsvToHex(pk.h, pk.s, pk.v), 'hue');
+  });
+  const hx = $('#pk-hex');
+  // Live while typing or pasting: a full 6 digit code applies right away, with or without #.
+  hx.addEventListener('input', () => {
+    const v = normHex(hx.value, false);
+    hx.classList.toggle('bad', !v && hx.value.replace(/^\s*#?/, '').length >= 6);
+    if (v) setAccent(v, 'hex');
+  });
+  hx.addEventListener('change', () => {
+    const v = normHex(hx.value);
+    if (v) setAccent(v);
+    else drawPicker();
+  });
+  hx.addEventListener('keydown', (e) => { if (e.key === 'Enter') hx.blur(); });
+  hx.addEventListener('focus', () => hx.select());
+  $('#pk-reset').addEventListener('click', () => setAccent(DEFAULT_ACCENT));
+}
+
 async function setMaterial(m, apply = true) {
-  if (!MATERIAL_NOTES[m]) m = 'liquid'; // old settings: mica/tabbed
+  if (!MATERIAL_NOTES[m]) m = 'acrylic'; // old settings: liquid/mica/tabbed
   S.material = m;
   segSet('s-material', m);
   let ok = m !== 'off';
-  if (apply) ok = await invoke('set_material', { material: m }).catch(() => m === 'liquid');
-  const look = m === 'off' ? 'solid' : m === 'acrylic' && ok ? 'acrylic' : 'liquid';
-  document.body.classList.toggle('solid', look === 'solid');
-  document.body.classList.toggle('liquid', look === 'liquid');
+  if (apply) ok = await invoke('set_material', { material: m }).catch(() => false);
+  document.body.classList.toggle('solid', !ok);
   $('#s-material-note').textContent = m === 'acrylic' && !ok
-    ? 'Acrylic is not available on this version of Windows, so liquid glass is used.'
+    ? 'Acrylic is not available on this version of Windows, so a solid background is used.'
     : MATERIAL_NOTES[m];
   save();
 }
@@ -738,7 +1150,7 @@ function initTooltips() {
 
 /* ---------------- wiring ---------------- */
 
-const GEAR_SVG = '<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M8.6 2.2h2.8l.4 2.1a6 6 0 0 1 1.5.9l2-.7 1.4 2.4-1.6 1.4a6 6 0 0 1 0 1.8l1.6 1.4-1.4 2.4-2-.7a6 6 0 0 1-1.5.9l-.4 2.1H8.6l-.4-2.1a6 6 0 0 1-1.5-.9l-2 .7-1.4-2.4 1.6-1.4a6 6 0 0 1 0-1.8L3.3 6.9l1.4-2.4 2 .7a6 6 0 0 1 1.5-.9z"/><circle cx="10" cy="10" r="2.4"/></svg>';
+const GEAR_SVG = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M10.08 4.85L10.44 2.12L13.56 2.12L13.92 4.85A7.4 7.4 0 0 1 15.70 5.59L17.88 3.91L20.09 6.12L18.41 8.30A7.4 7.4 0 0 1 19.15 10.08L21.88 10.44L21.88 13.56L19.15 13.92A7.4 7.4 0 0 1 18.41 15.70L20.09 17.88L17.88 20.09L15.70 18.41A7.4 7.4 0 0 1 13.92 19.15L13.56 21.88L10.44 21.88L10.08 19.15A7.4 7.4 0 0 1 8.30 18.41L6.12 20.09L3.91 17.88L5.59 15.70A7.4 7.4 0 0 1 4.85 13.92L2.12 13.56L2.12 10.44L4.85 10.08A7.4 7.4 0 0 1 5.59 8.30L3.91 6.12L6.12 3.91L8.30 5.59A7.4 7.4 0 0 1 10.08 4.85Z"/><circle cx="12" cy="12" r="3"/></svg>';
 
 function wire() {
   $('#btn-settings').innerHTML = GEAR_SVG;
@@ -761,7 +1173,7 @@ function wire() {
   $('#drop').addEventListener('click', pick);
   $('#drop').addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } });
   $('#btn-add').addEventListener('click', pick);
-  $('#btn-clear').addEventListener('click', () => items.filter((i) => i.state === 'done' || i.state === 'error').forEach(removeItem));
+  $('#btn-clear').addEventListener('click', () => tabItems().filter((i) => i.state === 'done' || i.state === 'error').forEach(removeItem));
 
   $('#btn-start').addEventListener('click', () => (running ? stopQueue() : startQueue()));
 
@@ -787,6 +1199,10 @@ function wire() {
   $('#quit-no').addEventListener('click', () => $('#dlg-quit').close());
   $('#quit-yes').addEventListener('click', () => invoke('quit_app'));
   $('#noff-close').addEventListener('click', () => $('#dlg-noff').close());
+  $('#btn-history').addEventListener('click', openHistory);
+  segBind('h-tab', (v) => { histTab = v; renderHistory(); });
+  $('#h-close').addEventListener('click', () => $('#dlg-history').close());
+  $('#h-clear').addEventListener('click', () => { S.history[histTab] = []; save(); renderHistory(); });
 
   // Click on the dimmed backdrop closes a sheet (not the quit question).
   for (const d of $$('dialog.sheet')) {
@@ -956,9 +1372,15 @@ async function boot() {
   wire();
   renderPresets();
   renderAccents();
+  bindPicker();
   bindConvert();
   bindQuick();
   bindBlur();
+  PROFILE_KINDS.forEach(bindProfileBar);
+  $('#pf-name').addEventListener('input', pfDialogCheck);
+  $('#pf-name').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submitProfileDialog(); } });
+  $('#pf-save').addEventListener('click', submitProfileDialog);
+  $('#pf-cancel').addEventListener('click', () => $('#dlg-profile').close());
 
   let init = {};
   try {
@@ -971,13 +1393,31 @@ async function boot() {
   hasFfmpeg = init.ffmpeg !== false;
   merge(S, init.settings); // in place: the control handlers hold references into S
   if (!['convert', 'quick', 'blur'].includes(S.tab)) S.tab = 'convert';
+  for (const k of ['convert', 'quick', 'blur']) {
+    const l = S.history[k];
+    S.history[k] = Array.isArray(l) ? l.filter((e) => e && typeof e.output === 'string').slice(0, HISTORY_MAX) : [];
+  }
   if (!caps.minterpolate) S.blur.interpolateFps = 0;
+  if (![0.25, 0.5, 1, 1.5, 2].includes(S.blur.timescale)) S.blur.timescale = 1;
+  const clampTo = (v, lo, hi, d) => (Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
+  S.blur.brightness = clampTo(S.blur.brightness, -0.5, 0.5, 0);
+  S.blur.contrast = clampTo(S.blur.contrast, 0.5, 1.5, 1);
+  S.blur.saturation = clampTo(S.blur.saturation, 0, 2, 1);
+  for (const k of PROFILE_KINDS) {
+    const l = S.profiles[k];
+    S.profiles[k] = Array.isArray(l)
+      ? l.filter((p) => p && typeof p.name === 'string' && p.name.trim() && p.v && typeof p.v === 'object').slice(0, PROFILE_MAX)
+      : [];
+    if (!findProfile(k, S.activeProfile[k])) S.activeProfile[k] = '';
+  }
 
   syncConvert();
   syncBlur();
+  updateProfileBars();
   $('#q-suffix').value = S.quick.suffix;
   $('#s-notify').checked = S.notify;
-  setAccent(S.accent);
+  const oldAccent = ACCENTS.find((a) => a.id === S.accent);
+  setAccent(oldAccent ? oldAccent.color : S.accent);
   setMaterial(S.material, false); // the backend already applied it at startup
   renderAbout(init);
   updateDest();

@@ -6,7 +6,7 @@ mod job;
 mod probe;
 
 pub use args::{
-    blend_weights, build_args, frames_blended, Codec, EncoderPref, JobKind, JobSpec, Plan, Quality,
+    atempo_chain, blend_weights, blur_timescale, build_args, frames_blended, Codec, EncoderPref, JobKind, JobSpec, Plan, Quality,
     Weighting, HDR_TO_SDR,
 };
 pub use bins::{command, detect_caps, find_bins, Bins, Caps};
